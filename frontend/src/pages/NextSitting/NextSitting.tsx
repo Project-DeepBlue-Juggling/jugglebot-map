@@ -13,7 +13,7 @@ import { groupSheets, rigLabel, rigsWithoutSheet } from './rigs';
 import { copyText } from './copyText';
 import { NextSittingView } from './NextSittingView';
 import { SheetView } from './SheetView';
-import { localTime, localToday } from './today';
+import { localTime, localTimeSeconds, localToday } from './today';
 
 const noop = () => {};
 
@@ -145,7 +145,7 @@ export default function NextSitting({ onOpen = noop }: NextSittingProps) {
                 await saveStep.mutateAsync({
                   name: sheet.data.name,
                   n,
-                  body: { ...body, date: localToday(), time: localTime() },
+                  body: { ...body, date: localToday(), time: localTimeSeconds() },
                 });
                 toast.success(`Step ${n} saved`);
                 return true;

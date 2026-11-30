@@ -88,6 +88,18 @@ def test_save_status_step(c, rb_repo):
     assert c.get("/api/v1/sheets/" + NAME).json()["results"]["steps"]["1"]["status"] == "done"
 
 
+def test_save_step_keeps_seconds_and_refuses_a_malformed_time(c, rb_repo):
+    # FEAT-75: a step is stamped to the second; HH:MM still saves, anything else is refused
+    r = c.post("/api/v1/sheets/%s/steps/1" % NAME,
+               json={"status": "done", "comments": "ok", "date": "2026-11-10", "time": "10:05:42"})
+    assert r.status_code == 200, r.text
+    assert r.json()["steps"]["1"]["saved_at"] == "2026-11-10 10:05:42"
+    for bad in ("10:05:4", "10:05:42:01", "10:5"):
+        r = c.post("/api/v1/sheets/%s/steps/1" % NAME,
+                   json={"status": "done", "date": "2026-11-10", "time": bad})
+        assert r.status_code == 422, bad
+
+
 def test_save_notes_step_writes_no_item(c, rb_repo):
     r = c.post("/api/v1/sheets/%s/steps/2" % NAME, json={
         "verdicts": {"BUG-1": {"notes": "clean"}}, "comments": "fine",

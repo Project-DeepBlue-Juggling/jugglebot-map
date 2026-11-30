@@ -543,8 +543,9 @@ def create_app(repo: Union[str, MapConfig, None] = None, dist_dir: Optional[str]
         date, time = body.get("date"), body.get("time")
         if not isinstance(date, str) or not nightshift.DATE_RE.match(date):
             raise ApiError(422, {"detail": "date must be YYYY-MM-DD"})
-        if time is not None and not (isinstance(time, str) and re.match(r"^\d{2}:\d{2}$", time)):
-            raise ApiError(422, {"detail": "time must be HH:MM"})
+        # a step's saved_at may carry seconds (FEAT-75): the Sitting-times reader assigns steps to the second
+        if time is not None and not (isinstance(time, str) and re.match(r"^\d{2}:\d{2}(:\d{2})?$", time)):
+            raise ApiError(422, {"detail": "time must be HH:MM or HH:MM:SS"})
         status, comments, verdicts = body.get("status"), body.get("comments", ""), body.get("verdicts") or {}
         if status is not None and not isinstance(status, str):
             raise ApiError(422, {"detail": "status must be text"})
