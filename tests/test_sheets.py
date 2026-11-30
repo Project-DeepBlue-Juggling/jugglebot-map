@@ -89,7 +89,7 @@ def test_save_status_step(c, rb_repo):
 
 
 def test_save_step_keeps_seconds_and_refuses_a_malformed_time(c, rb_repo):
-    # FEAT-75: a step is stamped to the second; HH:MM still saves, anything else is refused
+    # FEAT-75: a step is stamped to the second; anything else but HH:MM (test_save_status_step) is refused
     r = c.post("/api/v1/sheets/%s/steps/1" % NAME,
                json={"status": "done", "comments": "ok", "date": "2026-11-10", "time": "10:05:42"})
     assert r.status_code == 200, r.text

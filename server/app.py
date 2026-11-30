@@ -537,7 +537,8 @@ def create_app(repo: Union[str, MapConfig, None] = None, dist_dir: Optional[str]
     async def sheets_save_step(name: str, n: int, request: Request) -> Any:
         """Save step ``n``'s notes into the results file. Notes only: no verdict, and nothing is
         written into an Item (the debrief derives verdicts from the logs; C9). The results file's
-        commit is batched; saving the step that completes a Launch group flushes it."""
+        commit is batched; saving the step that completes a Launch group flushes it. ``time`` is HH:MM or
+        HH:MM:SS (the app sends seconds since FEAT-75); the step's ``saved_at`` is ``<date> <time>``."""
         from mapkit import sheet as sheetlib
         body = await _json_body(request)
         date, time = body.get("date"), body.get("time")
