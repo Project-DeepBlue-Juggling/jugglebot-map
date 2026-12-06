@@ -235,6 +235,31 @@ describe('InboxCard', () => {
     expect(within(loose).queryByTestId('promoted-to')).toBeNull();
     expect(within(loose).getByText('unattached')).toBeInTheDocument();
   });
+
+  it('leads the header with the Item ID and does not repeat the kind (BUG-189)', () => {
+    const tasks = [
+      mapTask({ id: 'b', kind: 'bug', title: 'Numbered', status: 'inbox', short_id: 'BUG-181' }),
+      mapTask({ id: 'n', kind: 'bug', title: 'Unnumbered', status: 'inbox' }),
+    ];
+    const view = buildMapView(tasks, [], [], vi.fn(), new Date('2026-05-13T12:00:00Z'));
+    render(
+      <>
+        <InboxCard task={view.ix.byId.get('b') as Task} view={view} />
+        <InboxCard task={view.ix.byId.get('n') as Task} view={view} />
+      </>,
+    );
+    const numbered = screen.getByRole('button', { name: 'Numbered' });
+    const header = numbered.firstElementChild as HTMLElement;
+    // The kind pill and the ID are the header's first field, and the kind shows once.
+    expect(header.firstElementChild).toHaveTextContent(/^BugBUG-181$/);
+    expect(within(header).getAllByText('Bug')).toHaveLength(1);
+    expect(within(header).queryByTestId('card-label')).toBeNull();
+    expect(within(header).getAllByTestId('short-id')).toHaveLength(1);
+    // With no short ID there is no ID pill, so the label chip keeps the kind on the card.
+    const unnumbered = screen.getByRole('button', { name: 'Unnumbered' });
+    expect(within(unnumbered).getByTestId('card-label')).toHaveTextContent('Bug');
+    expect(within(unnumbered).queryByTestId('short-id')).toBeNull();
+  });
 });
 
 describe('Front page CSS contract (one-scroll rule)', () => {

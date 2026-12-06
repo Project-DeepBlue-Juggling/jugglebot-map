@@ -49,9 +49,16 @@ interface CardShellProps {
   edgeHex: string;
   label: string;
   labelClass: string;
+  /**
+   * Lead the header with the Item ID (its kind pill plus `BUG-12`) in place of the
+   * kind label chip, which the ID pill already repeats (BUG-189). A card with no
+   * short ID keeps the label chip, so its kind still shows.
+   */
+  idFirst?: boolean;
 }
 
-function CardShell({ task, view, edgeHex, label, labelClass }: CardShellProps) {
+function CardShell({ task, view, edgeHex, label, labelClass, idFirst = false }: CardShellProps) {
+  const leadWithId = idFirst && task.short_id !== null;
   return (
     <Openable
       id={task.id}
@@ -61,7 +68,13 @@ function CardShell({ task, view, edgeHex, label, labelClass }: CardShellProps) {
       style={{ borderLeftColor: edgeHex, height: FRONT_LAYOUT.card }}
     >
       <div className="flex items-center gap-1.5 text-[10px] text-slate-500 dark:text-slate-400">
-        <span className={`rounded px-1 font-semibold ${labelClass}`}>{label}</span>
+        {leadWithId ? (
+          <ShortId task={task} />
+        ) : (
+          <span data-testid="card-label" className={`rounded px-1 font-semibold ${labelClass}`}>
+            {label}
+          </span>
+        )}
         <span>{statusLabel(task.status)}</span>
         <PriorityTag priority={task.priority} />
         {task.effort !== null && (
@@ -82,7 +95,7 @@ function CardShell({ task, view, edgeHex, label, labelClass }: CardShellProps) {
             {task.hardware}
           </span>
         )}
-        <ShortId task={task} />
+        {!leadWithId && <ShortId task={task} />}
         {isStale(task, view.now) && <StaleBadge days={staleAge(task, view.now)} item={task} />}
         <span className="ml-auto" title={`Filed ${task.created_at}`}>
           {formatAge(task.created_at, view.now)}
@@ -109,11 +122,18 @@ function CardShell({ task, view, edgeHex, label, labelClass }: CardShellProps) {
   );
 }
 
-/** One card for idea / feature / bug: kind hue edge and label. */
+/** One card for idea / feature / bug: kind hue edge, the header led by the Item ID. */
 export function InboxCard({ task, view }: { task: Task; view: MapView }) {
   const hue = kindHue(task.kind);
   return (
-    <CardShell task={task} view={view} edgeHex={hue.hex} label={hue.label} labelClass={hue.chip} />
+    <CardShell
+      task={task}
+      view={view}
+      edgeHex={hue.hex}
+      label={hue.label}
+      labelClass={hue.chip}
+      idFirst
+    />
   );
 }
 
