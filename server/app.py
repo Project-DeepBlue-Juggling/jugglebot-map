@@ -212,25 +212,45 @@ def create_app(repo: Union[str, MapConfig, None] = None, dist_dir: Optional[str]
         return (st.st_mtime_ns, st.st_size)
 
     def _sheet_sig(name: str) -> Any:
-        """Everything a sheet payload is computed from, as file stats (no reads, ~300 stats).
+        """Everything a sheet payload's slow part is computed from, as file stats (no reads).
 
-        The sheet, its results, every Item file under map/ (an in-place edit changes a file's mtime
-        and size, not the directory's) and the firmware source the check reads. A save, an Item
-        edit or a flash therefore changes the key, so a cached payload is never stale.
+        The sheet, every Item file under map/ (an in-place edit changes a file's mtime and size,
+        not the directory's), every OTHER sheet file (the live check reads them all) and the
+        firmware source the check reads. An Item edit, a new sheet or a flash therefore changes
+        the key, so a cached payload is never stale.
+
+        The results files are left out, and so is the ``map/sheets`` directory's own stat (a
+        results write is an atomic replace inside it): a step save must not throw the cached
+        payload away. The check costs seconds on a loaded Jetson (it parses every sheet), so
+        recomputing it after every save made each refetch slow, and a save waiting on the store
+        lock behind it landed after the operator's NEXT save and reopened that step (BUG-206).
+        Results are read fresh on every request instead (:func:`_sheet_payload`).
         """
         from mapkit import sheet as sheetlib
         map_dir = os.path.join(cfg.repo_root, "map")
+        sheets_dir = os.path.dirname(sheetlib.sheet_path(cfg.repo_root, name))
         items = []
         try:
             for ent in sorted(os.listdir(map_dir)):
-                sig = _stat_sig(os.path.join(map_dir, ent))
+                path = os.path.join(map_dir, ent)
+                if path == sheets_dir:
+                    continue
+                sig = _stat_sig(path)
                 if sig is not None:
                     items.append((ent, sig))
         except OSError:
             pass
+        sheets = []
+        try:
+            for ent in sorted(os.listdir(sheets_dir)):
+                if ent.endswith(".yaml") and not ent.endswith(".results.yaml"):
+                    sig = _stat_sig(os.path.join(sheets_dir, ent))
+                    if sig is not None:
+                        sheets.append((ent, sig))
+        except OSError:
+            pass
         return (_stat_sig(sheetlib.sheet_path(cfg.repo_root, name)),
-                _stat_sig(sheetlib.results_path(cfg.repo_root, name)),
-                _stat_sig(map_dir), tuple(items),
+                _stat_sig(map_dir), tuple(items), tuple(sheets),
                 _stat_sig(os.path.join(cfg.repo_root, getattr(sheetlib, "FW_SOURCE", ""))))
 
     def _load_sheet_ro(name: str) -> Dict[str, Any]:
@@ -256,9 +276,14 @@ def create_app(repo: Union[str, MapConfig, None] = None, dist_dir: Optional[str]
         sig = _sheet_sig(name)
         hit = sheet_cache.get(name)
         if hit is not None and hit[0] == sig:
-            return hit[1]
-        out = _sheet_payload_uncached(ix, name)
-        sheet_cache[name] = (sig, out)
+            out = dict(hit[1])  # a shallow copy: the cached payload never carries results
+        else:
+            out = _sheet_payload_uncached(ix, name)
+            sheet_cache[name] = (sig, dict(out))
+        try:  # always fresh: a save never invalidates the cached part (BUG-206)
+            out["results"] = _results_json(sheetlib.load_results(cfg.repo_root, name))
+        except (sheetlib.SheetError, TypeError, ValueError, AttributeError) as exc:
+            raise ApiError(422, {"detail": "unreadable sheet: %s" % (exc,)})
         return out
 
     def _sheet_payload_uncached(ix: Any, name: str) -> Dict[str, Any]:
@@ -266,7 +291,6 @@ def create_app(repo: Union[str, MapConfig, None] = None, dist_dir: Optional[str]
         raw = _load_sheet(name)
         try:
             out = sheetlib.enrich(raw, cfg.repo_root)
-            results = sheetlib.load_results(cfg.repo_root, name)
         except (sheetlib.SheetError, TypeError, ValueError, AttributeError) as exc:
             raise ApiError(422, {"detail": "unreadable sheet: %s" % (exc,)})
         for st in out.get("steps") or []:
@@ -275,7 +299,6 @@ def create_app(repo: Union[str, MapConfig, None] = None, dist_dir: Optional[str]
                 sv["task_id"] = hits[0].id if len(hits) == 1 else None
         out["name"] = name
         out["state_help"] = dict(getattr(sheetlib, "STATE_HELP", {}) or {})
-        out["results"] = _results_json(results)
         # The sheet against the Items and firmware as they are NOW: a flash or a new Sitting
         # section after the sheet was written shows as a banner, not as a silently stale step.
         check = getattr(sheetlib, "check_sheet", None)

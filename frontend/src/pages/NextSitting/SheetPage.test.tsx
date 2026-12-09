@@ -3,7 +3,7 @@ import type { ComponentProps } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { HttpResponse, delay, http } from 'msw';
 import { NextSittingRoute } from '../../features/drawer/routes';
-import { renderApp } from '../../test/renderApp';
+import { getLastClient, renderApp, settleQueries } from '../../test/renderApp';
 import { SheetView } from './SheetView';
 import { rowRenderProbe } from './rowRenderProbe';
 import { createState, makeServer, type TestState } from '../../test/server';
@@ -759,6 +759,93 @@ describe('Sitting sheet page', () => {
     expect(screen.getByTestId('launch-progress')).toHaveTextContent('1/3');
     release();
     await waitFor(() => expect(screen.getByTestId('launch-progress')).toHaveTextContent('1/3'));
+  });
+
+  // BUG-206: a step the operator closed must never reopen while its save is in flight or after
+  // it lands. Each case below reopened it for the seconds a loaded Jetson took to answer.
+  const done = (at: string) => ({ status: 'done', comments: '', saved_at: at });
+  const gated = () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((res) => (release = res));
+    return { gate, release: () => release() };
+  };
+  const clickDone = (n: number) =>
+    fireEvent.click(
+      within(document.getElementById(`sheet-step-${n}`) as HTMLElement).getByRole('button', {
+        name: 'Done',
+      }),
+    );
+  const folded = () =>
+    screen.queryAllByTestId('sheet-step-done').map((el) => el.id.replace('sheet-step-', ''));
+
+  it('an earlier save that lands after a later click does not reopen the later step (BUG-206)', async () => {
+    const one = gated();
+    const two = gated();
+    server.use(
+      http.post(`${API}/sheets/2026-11-10-robot/steps/1`, async () => {
+        await one.gate;
+        return HttpResponse.json(results({ steps: { '1': done('2026-11-10 09:00') } }));
+      }),
+      http.post(`${API}/sheets/2026-11-10-robot/steps/2`, async () => {
+        await two.gate;
+        return HttpResponse.json(
+          results({
+            steps: { '1': done('2026-11-10 09:00'), '2': done('2026-11-10 09:01') },
+          }),
+        );
+      }),
+    );
+    renderApp('/next-sitting', <NextSittingRoute />);
+    await screen.findAllByTestId('sheet-step');
+    clickDone(1);
+    await waitFor(() => expect(folded()).toEqual(['1']));
+    clickDone(2);
+    await waitFor(() => expect(folded()).toEqual(['1', '2']));
+    one.release(); // step 1's answer knows nothing of step 2
+    await settleQueries();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(folded()).toEqual(['1', '2']);
+    two.release();
+    await settleQueries();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(folded()).toEqual(['1', '2']);
+  });
+
+  it('a sheet read the server answered before the save was written does not reopen the step (BUG-206)', async () => {
+    const post = gated();
+    let staleRead: ReturnType<typeof gated> | null = null;
+    const stale = { ...sheet }; // the server's sheet before the save
+    server.use(
+      http.post(`${API}/sheets/2026-11-10-robot/steps/1`, async () => {
+        await post.gate;
+        sheet = { ...sheet, results: results({ steps: { '1': done('2026-11-10 09:00') } }) };
+        return HttpResponse.json(sheet.results as Record<string, unknown>);
+      }),
+      http.get(`${API}/sheets/2026-11-10-robot`, async () => {
+        if (staleRead !== null) await staleRead.gate;
+        return HttpResponse.json(stale);
+      }),
+    );
+    renderApp('/next-sitting', <NextSittingRoute />);
+    await screen.findAllByTestId('sheet-step');
+    clickDone(1);
+    await waitFor(() => expect(folded()).toEqual(['1']));
+    const qc = getLastClient();
+    if (qc === null) throw new Error('no client');
+    // (a) a refetch (an SSE invalidate, a tab coming back) answered while the save is in flight
+    void qc.invalidateQueries();
+    await settleQueries();
+    expect(folded()).toEqual(['1']);
+    // (b) a refetch still in flight when the save lands, answered from before the write
+    staleRead = gated();
+    void qc.invalidateQueries();
+    await new Promise((r) => setTimeout(r, 20));
+    post.release();
+    await waitFor(() => expect(qc.isMutating()).toBe(0));
+    staleRead.release();
+    await settleQueries();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(folded()).toEqual(['1']);
   });
 
   it('an optimistic status rolls back when the server refuses (422)', async () => {

@@ -1,5 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback } from 'react';
+import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useMemo } from 'react';
 import { useApi } from './useApi';
 import { qk } from './queryKeys';
 import { useActiveProjectId } from '../projects/useActiveProject';
@@ -288,41 +288,64 @@ export function useSheets() {
   return useQuery({ queryKey: qk.sheets, queryFn: () => api.getSheets() });
 }
 
+type SaveStepVars = { name: string; n: number; body: SheetStepBody };
+const SAVE_STEP_KEY = ['saveSheetStep'] as const;
+
+/**
+ * One sheet: what the server last answered, with every step save still in flight laid on top, in
+ * the order they were made (BUG-206).
+ *
+ * The saves are an overlay, never a cache write, so nothing that lands in the cache while a save
+ * is pending can undo it: an earlier save's answer (which lacks the later step) and a refetch the
+ * server read before the save was written both used to reopen a step the operator had just
+ * closed, until the next answer closed it again. A save the server refuses leaves the overlay,
+ * which is the rollback.
+ */
 export function useSheet(name: string | null) {
   const api = useApi();
-  return useQuery({
+  const query = useQuery({
     queryKey: qk.sheet(name ?? ''),
     queryFn: () => api.getSheet(name ?? ''),
     enabled: name !== null,
   });
+  const pending = useMutationState({
+    filters: { mutationKey: SAVE_STEP_KEY, status: 'pending' },
+    select: (m) => m.state.variables as SaveStepVars | undefined,
+  });
+  const data = useMemo(() => {
+    if (query.data === undefined) return undefined;
+    let out = query.data;
+    for (const v of pending)
+      if (v !== undefined && v.name === name) out = optimisticSheet(out, v.n, v.body);
+    return out;
+  }, [query.data, pending, name]);
+  // The overlay is defined exactly when the query's data is, so the query's own type still holds.
+  return { ...query, data } as typeof query;
 }
 
 /**
- * Save one step's boxes. The sheet is patched in the cache before the POST returns (rolled back
- * if the server refuses), then replaced by the results the POST answers with; no full-sheet
- * refetch is waited on. Nothing lands on an Item during a Sitting (the sheet records notes only;
- * the debrief writes the Items' results), so neither the Runbook nor the Items refetch.
+ * Save one step's boxes. The step shows saved at once (the pending overlay in `useSheet`), then
+ * the cache takes the results the POST answers with; no full-sheet refetch is waited on. Nothing
+ * lands on an Item during a Sitting (the sheet records notes only; the debrief writes the Items'
+ * results), so neither the Runbook nor the Items refetch.
  */
 export function useSaveSheetStep() {
   const api = useApi();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (v: { name: string; n: number; body: SheetStepBody }) =>
-      api.saveSheetStep(v.name, v.n, v.body),
+    mutationKey: SAVE_STEP_KEY,
+    mutationFn: (v: SaveStepVars) => api.saveSheetStep(v.name, v.n, v.body),
     onMutate: async (v) => {
+      // A sheet read already in flight was read before this save: drop it.
+      await qc.cancelQueries({ queryKey: qk.sheet(v.name), exact: true });
+    },
+    onSuccess: async (results, v) => {
       const key = qk.sheet(v.name);
-      await qc.cancelQueries({ queryKey: key });
-      const prev = qc.getQueryData<Sheet>(key);
-      if (prev !== undefined) qc.setQueryData<Sheet>(key, optimisticSheet(prev, v.n, v.body));
-      return { prev };
-    },
-    onError: (_err, v, ctx) => {
-      if (ctx?.prev !== undefined) qc.setQueryData<Sheet>(qk.sheet(v.name), ctx.prev);
-    },
-    onSuccess: (results, v) => {
-      qc.setQueryData<Sheet>(qk.sheet(v.name), (prev) =>
-        prev === undefined ? prev : { ...prev, results },
-      );
+      // A sheet read in flight now may have been read before this save was written; it would
+      // land after these results and reopen the step (BUG-206). Drop it and take the answer: a
+      // read started from here on is read after the write (the server answers after writing).
+      await qc.cancelQueries({ queryKey: key, exact: true });
+      qc.setQueryData<Sheet>(key, (prev) => (prev === undefined ? prev : { ...prev, results }));
       void qc.invalidateQueries({ queryKey: qk.sheets, exact: true });
     },
   });
