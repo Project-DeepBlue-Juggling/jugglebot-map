@@ -400,6 +400,9 @@ class Store:
         self._lock = threading.RLock()
         self._sig: Optional[Tuple] = None
         self._ix: Optional[Index] = None
+        # path -> ((mtime_ns, size, board), parsed Item or Plan): _build re-parses only the
+        # files that changed since the last build (see _parse).
+        self._parsed: Dict[str, Tuple[Tuple, Any]] = {}
 
     # --- loading ------------------------------------------------------------
     def _signature(self) -> Tuple:
@@ -446,16 +449,37 @@ class Store:
         ix.nodes[node.id] = node
         ix.by_ref[node.ref] = node
 
+    def _parse(self, path: str, loader: Callable[[], Any], board: Optional[str] = None) -> Any:
+        """``loader()``'s result for ``path``, reused while the file's (mtime_ns, size) holds.
+
+        A rebuild used to re-parse every Item and plan whenever any one changed (the data clone
+        pulls every 30 s): 0.4 s idle, about 9 s on a loaded Jetson at Nice 10, all of it under
+        the store lock. Parsed Items and Plans are never mutated (writes copy ``meta``), so one
+        parse serves every rebuild until the file changes. The stamp is taken before the parse,
+        so a file rewritten mid-parse is parsed again next time; a parse that raises is not
+        cached; the server's own writes drop their entry (:meth:`_write`).
+        """
+        st = os.stat(path)
+        stamp = (st.st_mtime_ns, st.st_size, board)
+        hit = self._parsed.get(path)
+        if hit is not None and hit[0] == stamp:
+            return hit[1]
+        obj = loader()
+        self._parsed[path] = (stamp, obj)
+        return obj
+
     def _build(self) -> Index:
         ix = Index()
+        seen = set()
         d = self.cfg.items_dir
         if os.path.isdir(d):
             for name in sorted(os.listdir(d)):
                 path = os.path.join(d, name)
                 if not (name.endswith(".md") and os.path.isfile(path)):
                     continue
+                seen.add(path)
                 try:
-                    item = load_item(path)
+                    item = self._parse(path, lambda: load_item(path))
                 except (ItemError, OSError, UnicodeDecodeError) as exc:
                     self._err(ix, path, str(exc))
                     ix.unloadable.append(idrepair.unloadable(path))
@@ -476,8 +500,9 @@ class Store:
                 path = os.path.join(pd, name)
                 if not name.endswith(".md") or name == "INDEX.md" or not os.path.isfile(path):
                     continue
+                seen.add(path)
                 try:
-                    plan = load_plan(path, board=board)
+                    plan = self._parse(path, lambda: load_plan(path, board=board), board)
                 except (PlanError, OSError, UnicodeDecodeError) as exc:
                     self._err(ix, path, str(exc))
                     continue
@@ -496,6 +521,7 @@ class Store:
                 for node in nodes:
                     self._err(ix, node.path, "id %s also on %s (python -m mapkit ids --repair)" % (
                         sid, ", ".join(x.ref for x in nodes if x is not node)))
+        self._parsed = {p: v for p, v in self._parsed.items() if p in seen}
         return ix
 
     # --- reads --------------------------------------------------------------
@@ -606,6 +632,7 @@ class Store:
                 raise ApiError(422, {"detail": msg})
         finally:
             shutil.rmtree(tmpdir, ignore_errors=True)
+        self._parsed.pop(path, None)
         write_item(path, meta, body)
 
     def _writable(self) -> None:

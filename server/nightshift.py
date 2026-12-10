@@ -13,7 +13,8 @@ from __future__ import annotations
 import json
 import os
 import re
-from typing import Any, Dict, List, Optional
+import threading
+from typing import Any, Dict, List, Optional, Tuple
 
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 REPORT_DIR = os.path.join("docs", "night-shift")
@@ -301,6 +302,52 @@ def _rig_constants() -> Any:
     from mapkit import sitting
     hw = tuple(getattr(sitting, "HARDWARE", ()))
     return (hw if "bench-hand" in hw else RIGS), dict(getattr(sitting, "RIG_LABELS", RIG_LABELS))
+
+
+def sheets_stamp(repo_root: str) -> Tuple:
+    """``(relative path, mtime_ns, size)`` of every file under ``map/sheets/``: the Runbook's
+    inputs that the store's index signature does not cover (sheets and their results)."""
+    root = os.path.join(repo_root, "map", "sheets")
+    out = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames.sort()
+        for name in sorted(filenames):
+            path = os.path.join(dirpath, name)
+            try:
+                st = os.stat(path)
+            except OSError:
+                continue
+            out.append((os.path.relpath(path, root), st.st_mtime_ns, st.st_size))
+    return tuple(out)
+
+
+class RunbookCache:
+    """The last :func:`runbook`, reused while its inputs are unchanged; built off the store lock.
+
+    Building the Runbook parses every Item twice (mapkit's ``collect`` and ``render_runbook``):
+    2.5 s on an idle Jetson, over a minute under a loaded box at the service's Nice 10. Built
+    under the store lock it queued every other request behind it, ``/health`` included, so the
+    map page sat on "Loading the map..." and the GUI's Map tab probe timed out (2026-12-10).
+
+    Inputs: the Items and plans (the store's index object, which is replaced whenever any of
+    their files changes or a write invalidates it) and ``map/sheets/`` (:func:`sheets_stamp`).
+    One build at a time: a second caller waits for the first and is served its result.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._ix: Any = None
+        self._stamp: Optional[Tuple] = None
+        self._value: Optional[Dict[str, Any]] = None
+
+    def get(self, store: Any, repo_root: str) -> Dict[str, Any]:
+        with self._lock:
+            ix = store.index()  # takes the store lock only for the (cheap) freshness check
+            stamp = sheets_stamp(repo_root)
+            if self._value is None or self._ix is not ix or self._stamp != stamp:
+                self._value = runbook(ix, repo_root)
+                self._ix, self._stamp = ix, stamp
+            return self._value
 
 
 def runbook(ix: Any, repo_root: str) -> Dict[str, Any]:

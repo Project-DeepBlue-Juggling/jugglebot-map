@@ -145,6 +145,7 @@ def create_app(repo: Union[str, MapConfig, None] = None, dist_dir: Optional[str]
         else:
             store.read_only = banner.get()["message"]
     history = HistoryCache(cfg.repo_root)
+    runbook_cache = nightshift.RunbookCache()
     nightly = NightlyCache()
     watcher = Watcher(store, broker.publish, watch_ms=watch_ms) if watch else None
 
@@ -502,8 +503,7 @@ def create_app(repo: Union[str, MapConfig, None] = None, dist_dir: Optional[str]
     # --- next sitting runbook (hardware Items' ## Sitting sections) -------------
     @r.get("/runbook", response_model=Runbook)
     def runbook() -> Any:
-        with store._lock:
-            return nightshift.runbook(store.index(), cfg.repo_root)
+        return runbook_cache.get(store, cfg.repo_root)  # off the store lock (RunbookCache)
 
     @r.post("/runbook/{task_id}/result", response_model=Task)
     async def runbook_result(task_id: str, request: Request) -> Any:
