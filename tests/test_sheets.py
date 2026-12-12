@@ -59,7 +59,8 @@ def _res_path(repo):
 
 def test_list_and_get(c):
     rows = c.get("/api/v1/sheets").json()["sheets"]
-    assert [(r["name"], r["rig"], r["steps"], r["saved"]) for r in rows] == [(NAME, "robot", 3, 0)]
+    assert [(r["name"], r["rig"], r["steps"], r["saved"], r["closed_at"]) for r in rows] == [
+        (NAME, "robot", 3, 0, None)]
     data = c.get("/api/v1/sheets/" + NAME).json()
     assert data["name"] == NAME and data["results"] == {"schema": 2, "steps": {}, "verdicts": {}, "derived": {},
                                                   "confirmed": None, "closed": None}
@@ -254,3 +255,20 @@ def test_payload_cache_invalidated_by_another_sheet_file(c, rb_repo, monkeypatch
         yaml.safe_dump(dict(SHEET, date="2026-11-11"), fh, sort_keys=False)
     c.get(url)
     assert len(calls) == 2
+
+
+def test_a_closed_sheet_lists_its_close_time_and_skips_the_live_check(c, rb_repo, monkeypatch):
+    """The debrief's ``closed`` reaches the list as ``closed_at``; a closed sheet is a past Sitting,
+    so the payload carries no check errors and the check does not run, even when it was cached open."""
+    from mapkit import sheet as sheetlib
+    calls = []
+    monkeypatch.setattr(sheetlib, "check_sheet", lambda *a, **k: calls.append(1) or ["stale"])
+    assert c.get("/api/v1/sheets/" + NAME).json()["check_errors"] == ["stale"]
+    assert len(calls) == 1
+    with open(_res_path(rb_repo), "w") as fh:
+        yaml.safe_dump({"schema": 2, "steps": {1: {"status": "done", "comments": "", "saved_at": "x"}},
+                        "verdicts": {}, "closed": {"at": "2026-11-10 21:05", "items": []}}, fh)
+    assert c.get("/api/v1/sheets").json()["sheets"][0]["closed_at"] == "2026-11-10 21:05"
+    data = c.get("/api/v1/sheets/" + NAME).json()
+    assert data["check_errors"] == [] and data["results"]["closed"]["at"] == "2026-11-10 21:05"
+    assert len(calls) == 1

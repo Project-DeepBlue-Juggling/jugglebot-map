@@ -274,20 +274,25 @@ def create_app(repo: Union[str, MapConfig, None] = None, dist_dir: Optional[str]
         from mapkit import sheet as sheetlib
         if not sheetlib.valid_name(name):
             return _sheet_payload_uncached(ix, name)  # the 404
-        sig = _sheet_sig(name)
+        try:  # always fresh: a save never invalidates the cached part (BUG-206)
+            results = sheetlib.load_results(cfg.repo_root, name)
+        except (sheetlib.SheetError, TypeError, ValueError, AttributeError) as exc:
+            raise ApiError(422, {"detail": "unreadable sheet: %s" % (exc,)})
+        # A sheet the debrief closed is a past Sitting: checking it against today's Items and
+        # firmware only says it is old, and the check costs seconds. The closed flag is in the
+        # key, so a sheet cached while open is rebuilt once when it closes.
+        closed = bool(results.get("closed"))
+        sig = (_sheet_sig(name), closed)
         hit = sheet_cache.get(name)
         if hit is not None and hit[0] == sig:
             out = dict(hit[1])  # a shallow copy: the cached payload never carries results
         else:
-            out = _sheet_payload_uncached(ix, name)
+            out = _sheet_payload_uncached(ix, name, check=not closed)
             sheet_cache[name] = (sig, dict(out))
-        try:  # always fresh: a save never invalidates the cached part (BUG-206)
-            out["results"] = _results_json(sheetlib.load_results(cfg.repo_root, name))
-        except (sheetlib.SheetError, TypeError, ValueError, AttributeError) as exc:
-            raise ApiError(422, {"detail": "unreadable sheet: %s" % (exc,)})
+        out["results"] = _results_json(results)
         return out
 
-    def _sheet_payload_uncached(ix: Any, name: str) -> Dict[str, Any]:
+    def _sheet_payload_uncached(ix: Any, name: str, check: bool = True) -> Dict[str, Any]:
         from mapkit import sheet as sheetlib
         raw = _load_sheet(name)
         try:
@@ -302,9 +307,9 @@ def create_app(repo: Union[str, MapConfig, None] = None, dist_dir: Optional[str]
         out["state_help"] = dict(getattr(sheetlib, "STATE_HELP", {}) or {})
         # The sheet against the Items and firmware as they are NOW: a flash or a new Sitting
         # section after the sheet was written shows as a banner, not as a silently stale step.
-        check = getattr(sheetlib, "check_sheet", None)
+        checker = getattr(sheetlib, "check_sheet", None) if check else None
         try:
-            out["check_errors"] = list(check(raw, cfg.repo_root, live=True)) if check is not None else []
+            out["check_errors"] = list(checker(raw, cfg.repo_root, live=True)) if checker is not None else []
         except Exception as exc:  # noqa: BLE001 - a check that cannot run is itself a warning
             out["check_errors"] = ["the sheet check could not run: %s" % (exc,)]
         return out
@@ -549,7 +554,10 @@ def create_app(repo: Union[str, MapConfig, None] = None, dist_dir: Optional[str]
     @r.get("/sheets")
     def sheets_list() -> Any:
         from mapkit import sheet as sheetlib
-        return {"sheets": sheetlib.list_sheets(cfg.repo_root)}
+        rows = sheetlib.list_sheets(cfg.repo_root)
+        for row in rows:  # full-object rule: a mapkit older than closed_at omits it
+            row.setdefault("closed_at", None)
+        return {"sheets": rows}
 
     @r.get("/sheets/{name}")
     def sheets_get(name: str) -> Any:

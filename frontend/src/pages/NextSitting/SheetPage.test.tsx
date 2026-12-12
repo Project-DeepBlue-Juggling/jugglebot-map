@@ -78,7 +78,14 @@ beforeEach(() => {
     http.get(`${API}/sheets`, () =>
       HttpResponse.json({
         sheets: [
-          { name: '2026-11-10-robot', date: '2026-11-10', rig: 'robot', steps: 3, saved: 0 },
+          {
+            name: '2026-11-10-robot',
+            date: '2026-11-10',
+            rig: 'robot',
+            steps: 3,
+            saved: 0,
+            closed_at: null,
+          },
         ],
       }),
     ),

@@ -517,6 +517,8 @@ export const SheetSummary = z.object({
   rig: z.string(),
   steps: z.number(),
   saved: z.number(),
+  /** When the debrief closed the sheet's results (`mapkit.sheet.closed_at`), null while open. */
+  closed_at: z.string().nullable(),
 });
 export type SheetSummary = z.infer<typeof SheetSummary>;
 export const SheetList = z.object({ sheets: z.array(SheetSummary) });

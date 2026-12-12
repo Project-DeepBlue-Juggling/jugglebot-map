@@ -7,7 +7,7 @@ import { SHORTCUT_ROWS, type ShortcutRow } from './shortcutRows';
  *
  * Every row below is wired somewhere (`SHORTCUT_ROWS`, in shortcutRows.ts, drives the
  * AppLayout test that presses each listed key and sees its handler fire):
- * `s` and `n` in layout/AppLayout, Esc in DrawerProvider / NewItemModal /
+ * `s` and `n` in layout/AppLayout, Esc in DrawerProvider / NewItemModal / the Past Sittings dialog /
  * this dialog / the profile popover, Enter on a focused card or tag in
  * pages/FrontPage/bits (Openable). Add a binding and a row together.
  */
