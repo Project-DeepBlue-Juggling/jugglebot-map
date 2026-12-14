@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ComponentProps } from 'react';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { SheetView } from './SheetView';
 
 type Sheet = ComponentProps<typeof SheetView>['sheet'];
@@ -36,6 +36,7 @@ const show = (sheet: Sheet) =>
 
 afterEach(() => {
   cleanup();
+  window.localStorage.clear();
   vi.unstubAllGlobals();
 });
 
@@ -51,13 +52,69 @@ describe('lean sheet fields', () => {
     const bar = screen.getByTestId('safety-bar');
     expect(within(bar).getByText('Stand clear before Enter.')).toBeInTheDocument();
     const seq = within(bar).getByTestId('abort-sequence');
-    expect(within(seq).getAllByRole('listitem')).toHaveLength(4); // chip + 3 stand-down steps
+    expect(within(seq).getAllByRole('listitem')).toHaveLength(3); // the 3 numbered stand-down steps
     expect(within(seq).getByText('GUI hold IDLE')).toBeInTheDocument();
     // ABORT in a rule and in a step's stop_if is the same chip.
     expect(within(screen.getByTestId('sheet-step')).getByTestId('abort-chip')).toBeInTheDocument();
     fireEvent.click(within(bar).getByRole('button', { name: /Hide rules \(2\)/ }));
     expect(within(bar).queryByText('Stand clear before Enter.')).toBeNull();
     expect(within(bar).getByTestId('abort-line')).toBeInTheDocument();
+  });
+
+  it('folds the bar on the first save and a step ABORT chip reopens it with a pulse', async () => {
+    const onSave = vi.fn(() => Promise.resolve(true));
+    render(
+      <SheetView
+        sheet={base({
+          rules: ['A: b.'],
+          abort: 'ABORT = one > two',
+          steps: [step({ stop_if: 'Fault: ABORT.' })],
+        })}
+        onOpen={() => undefined}
+        onSaveStep={onSave}
+      />,
+    );
+    const bar = screen.getByTestId('safety-bar');
+    expect(within(bar).getByText('A:').tagName).toBe('B'); // the rule's trigger is bold
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(within(bar).queryByTestId('abort-sequence')).toBeNull());
+    expect(window.localStorage.getItem('sheet-bar-open:2026-12-16-robot')).toBe('0');
+    fireEvent.click(within(screen.getByTestId('sheet-step')).getByTestId('abort-chip'));
+    expect(within(bar).getByTestId('abort-sequence').className).toContain('ring-2');
+  });
+
+  it('puts passes-when on the Item ID tooltip and grows the notes box on focus', () => {
+    show(
+      base({
+        steps: [
+          step({
+            serves: [
+              {
+                item: 'BUG-9',
+                do: [0],
+                verdict: true,
+                title: 'Nine',
+                priority: 'high',
+                is_open: true,
+                stem: 'bug-nine',
+                kind: 'bug',
+                pass_text: 'it works',
+                task_id: 't9',
+              },
+            ],
+          }),
+        ],
+      }),
+    );
+    expect(screen.getByTestId('passes-when')).toHaveAttribute('title', 'passes when: it works');
+    expect(screen.queryByText(/it works/)).toBeNull();
+    const box = screen.getByLabelText('Notes for BUG-9') as HTMLTextAreaElement;
+    expect(Number(box.rows)).toBe(1);
+    fireEvent.focus(box);
+    expect(Number(box.rows)).toBe(3);
+    fireEvent.blur(box);
+    fireEvent.change(box, { target: { value: 'n' } });
+    expect(Number(box.rows)).toBe(3);
   });
 
   it('renders no safety bar and no stop-if label when the sheet has neither', () => {
@@ -104,7 +161,7 @@ describe('lean sheet fields', () => {
     );
     expect(screen.getByText('Hold Level.')).toBeInTheDocument();
     expect(screen.queryByText(/ros2 service call/)).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Copy terminal command' }));
+    fireEvent.click(screen.getByRole('button', { name: 'terminal fallback' }));
     expect(writeText).toHaveBeenCalledWith('ros2 service call /level std_srvs/srv/Trigger');
   });
 
@@ -139,10 +196,8 @@ describe('lean sheet fields', () => {
     const omitted = screen.getByTestId('omitted-lines') as HTMLDetailsElement;
     expect(after.open).toBe(false);
     expect(omitted.open).toBe(false);
-    expect(
-      within(after).getByText('2 checks run from the logs after the Sitting'),
-    ).toBeInTheDocument();
-    expect(within(omitted).getByText('1 Item is not on this sheet')).toBeInTheDocument();
+    expect(within(after).getByText('After the Sitting, from the logs (2)')).toBeInTheDocument();
+    expect(within(omitted).getByText('Left off this sheet (1)')).toBeInTheDocument();
     expect(
       within(after).getByText('Count the lost replies.', { exact: false }),
     ).toBeInTheDocument();
@@ -165,6 +220,6 @@ describe('lean sheet fields', () => {
     expect(screen.queryByTestId('after-lines')).toBeNull();
     expect(screen.queryByTestId('omitted-lines')).toBeNull();
     expect(screen.queryByTestId('sub-step-label')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Copy terminal command' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'terminal fallback' })).toBeNull();
   });
 });

@@ -1,6 +1,8 @@
 import {
+  createContext,
   memo,
   useCallback,
+  useContext,
   useEffect,
   useId,
   useMemo,
@@ -51,11 +53,6 @@ const STATUS_LABEL: Record<StepStatus, string> = {
 
 const muted = 'text-slate-500 dark:text-slate-400';
 const lbl = clsx('mr-1 text-[11px] lowercase', muted);
-const KIND_CHIP: Record<string, string> = {
-  setup: 'text-sky-700 dark:text-sky-300',
-  run: 'text-emerald-700 dark:text-emerald-300',
-  restore: 'text-amber-700 dark:text-amber-300',
-};
 const tiny =
   'rounded border border-slate-300 px-1.5 text-[11px] leading-5 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-600 dark:hover:bg-slate-700';
 const textarea =
@@ -89,7 +86,7 @@ function Field({
       <span
         className={clsx(
           labelCol,
-          warning === true && 'font-semibold text-amber-700 dark:text-amber-400',
+          warning === true && 'font-bold text-amber-800 dark:text-amber-300',
         )}
       >
         {label}
@@ -113,42 +110,87 @@ function Field({
   );
 }
 
+type CopyVariant = 'small' | 'command' | 'link';
+
 function CopyButton({
   text,
   label = 'Copy',
   title,
+  variant = 'small',
 }: {
   text: string;
   label?: string;
   title?: string;
+  variant?: CopyVariant;
 }) {
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const [everCopied, setEverCopied] = useState(false);
+  const cls =
+    variant === 'command'
+      ? clsx(
+          'h-8 shrink-0 rounded border px-3 text-xs font-semibold',
+          state === 'copied'
+            ? 'border-emerald-600 bg-emerald-600 text-white'
+            : 'border-slate-300 hover:bg-slate-100 dark:border-slate-600 dark:hover:bg-slate-700',
+        )
+      : variant === 'link'
+        ? clsx(
+            'shrink-0 text-[11px] underline decoration-dotted',
+            state === 'copied'
+              ? 'font-semibold text-emerald-700 dark:text-emerald-400'
+              : 'text-slate-500 dark:text-slate-400',
+          )
+        : clsx(tiny, 'shrink-0');
   return (
-    <button
-      type="button"
-      onClick={() =>
-        void copyText(text).then((ok) => {
-          setState(ok ? 'copied' : 'failed');
-          window.setTimeout(() => setState('idle'), 2000);
-        })
-      }
-      title={title}
-      className={clsx(tiny, 'shrink-0')}
-    >
-      {state === 'copied' ? 'Copied' : state === 'failed' ? 'Copy failed' : label}
-    </button>
+    <>
+      <button
+        type="button"
+        onClick={() =>
+          void copyText(text).then((ok) => {
+            setState(ok ? 'copied' : 'failed');
+            if (ok) setEverCopied(true);
+            window.setTimeout(() => setState('idle'), 2000);
+          })
+        }
+        title={title}
+        className={cls}
+      >
+        {state === 'copied' ? 'Copied' : state === 'failed' ? 'Copy failed' : label}
+      </button>
+      {variant === 'command' && everCopied && state !== 'copied' && (
+        <span data-testid="copied-tick" className={clsx('text-[11px]', muted)}>
+          ✓ copied
+        </span>
+      )}
+    </>
   );
 }
 
+/** Set by SheetView: a step's ABORT chip opens the pinned sequence and pulses it. */
+const AbortCtx = createContext<(() => void) | null>(null);
+
 /** The word ABORT in prose is the sheet's one stand-down sequence; it reads as the same chip everywhere. */
-const AbortChip = () => (
-  <span
-    data-testid="abort-chip"
-    className="rounded bg-red-700 px-1 text-[10px] font-bold tracking-wide text-white"
-  >
-    ABORT
-  </span>
-);
+function AbortChip() {
+  const reveal = useContext(AbortCtx);
+  const cls = 'rounded bg-red-700 px-1 text-[10px] font-bold tracking-wide text-white';
+  if (reveal === null)
+    return (
+      <span data-testid="abort-chip" className={cls}>
+        ABORT
+      </span>
+    );
+  return (
+    <button
+      type="button"
+      data-testid="abort-chip"
+      title="Show the ABORT sequence"
+      onClick={reveal}
+      className={clsx(cls, 'hover:bg-red-600')}
+    >
+      ABORT
+    </button>
+  );
+}
 function WithAbort({ text }: { text: string }) {
   const parts = text.split(/\b(ABORT)\b/);
   return (
@@ -156,13 +198,61 @@ function WithAbort({ text }: { text: string }) {
   );
 }
 
+/** A rule is "trigger: response"; the trigger (text before a colon in the first 60 chars) is bold. */
+function Rule({ text }: { text: string }) {
+  const i = text.indexOf(':');
+  if (i < 0 || i > 60) return <WithAbort text={text} />;
+  return (
+    <>
+      <b>{text.slice(0, i + 1)}</b>
+      <WithAbort text={text.slice(i + 1)} />
+    </>
+  );
+}
+
+/** The stand-down steps as numbered tokens that never break across lines. */
+function AbortSteps({ seq, big }: { seq: string[]; big?: boolean }) {
+  return (
+    <ol className="flex list-none flex-wrap items-center gap-x-3 gap-y-0.5">
+      {seq.map((st, i) => (
+        <li
+          key={i}
+          className={clsx(
+            'flex items-center gap-1 whitespace-nowrap font-semibold',
+            big === true ? 'text-[13px]' : 'text-xs',
+          )}
+        >
+          <span
+            aria-hidden="true"
+            className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-red-700 text-[10px] font-bold text-white"
+          >
+            {i + 1}
+          </span>
+          <span>{st}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 /**
  * The standing safety rules and the one ABORT sequence, once, pinned at the top of the page.
- * Always reachable: the bar is sticky and collapses to one line (the ABORT sequence stays
- * readable), it never leaves the screen. Open by default so the operator reads it first.
+ * The bar is sticky and folds to a one-line-or-two ABORT sequence; it never leaves the screen.
+ * Open until the first step is saved (the page folds it then); a step's ABORT chip reopens it.
  */
-function SafetyBar({ rules, abort }: { rules: string[]; abort: string | null }) {
-  const [open, setOpen] = useState(true);
+function SafetyBar({
+  rules,
+  abort,
+  open,
+  onOpen,
+  pulse,
+}: {
+  rules: string[];
+  abort: string | null;
+  open: boolean;
+  onOpen: (open: boolean) => void;
+  pulse: boolean;
+}) {
   const seq = abort === null ? [] : abort.replace(/^\s*ABORT\s*=\s*/, '').split(/\s>\s/);
   return (
     <div
@@ -171,15 +261,18 @@ function SafetyBar({ rules, abort }: { rules: string[]; abort: string | null }) 
       aria-label="Safety rules"
       className="border-b-2 border-red-700 bg-red-50 text-xs text-red-950 dark:bg-red-950 dark:text-red-100"
     >
-      <div className="flex h-8 items-center gap-2 px-1.5">
+      <div className="flex min-h-8 flex-wrap items-center gap-x-2 gap-y-0.5 px-1.5 py-0.5">
         <span className="shrink-0 font-bold uppercase tracking-wide text-red-800 dark:text-red-300">
           Safety
         </span>
         {abort !== null && !open && (
-          <span data-testid="abort-line" className="flex min-w-0 flex-1 items-center gap-1.5">
+          <span
+            data-testid="abort-line"
+            className="order-last flex w-full min-w-0 items-center gap-1.5 sm:order-none sm:w-auto sm:flex-1"
+          >
             <AbortChip />
-            <span className="truncate font-medium" title={abort}>
-              {seq.join(' > ')}
+            <span className="min-w-0 sm:line-clamp-2" title={abort}>
+              <AbortSteps seq={seq} />
             </span>
           </span>
         )}
@@ -187,34 +280,30 @@ function SafetyBar({ rules, abort }: { rules: string[]; abort: string | null }) 
         <button
           type="button"
           aria-expanded={open}
-          onClick={() => setOpen(!open)}
-          className="shrink-0 rounded border border-red-700 px-1.5 leading-5 font-semibold hover:bg-red-100 dark:hover:bg-red-900"
+          onClick={() => onOpen(!open)}
+          className="shrink-0 rounded border border-red-700 px-1.5 font-semibold leading-5 hover:bg-red-100 dark:hover:bg-red-900"
         >
           {open ? 'Hide' : 'Show'} rules ({rules.length})
         </button>
       </div>
       {open && (
-        <div className="max-h-[35vh] overflow-y-auto px-1.5 pb-1.5">
+        <div className="max-h-[40vh] overflow-y-auto px-1.5 pb-1.5">
           {abort !== null && (
-            <ol
+            <div
               data-testid="abort-sequence"
-              className="mb-1.5 flex list-none flex-wrap items-center gap-x-1 gap-y-0.5 rounded border border-red-700 bg-white p-1 dark:bg-red-900/40"
+              className={clsx(
+                'mb-1.5 flex items-start gap-2 rounded border border-red-700 bg-white p-1.5 dark:bg-red-900/40',
+                pulse && 'ring-2 ring-red-500',
+              )}
             >
-              <li className="mr-1">
-                <AbortChip />
-              </li>
-              {seq.map((st, i) => (
-                <li key={i} className="flex items-center gap-1 font-medium">
-                  {i > 0 && <span aria-hidden="true">&gt;</span>}
-                  <span>{st}</span>
-                </li>
-              ))}
-            </ol>
+              <AbortChip />
+              <AbortSteps seq={seq} big />
+            </div>
           )}
           <ul className="list-disc pl-5">
             {rules.map((r, i) => (
               <li key={i}>
-                <WithAbort text={r} />
+                <Rule text={r} />
               </li>
             ))}
           </ul>
@@ -231,10 +320,7 @@ function SheetFooter({ after, omitted }: { after: SheetAfter[]; omitted: SheetOm
     <div className="mt-3 flex flex-col gap-1 border-t border-slate-200 pt-2 text-[11px] dark:border-slate-700">
       {after.length > 0 && (
         <details data-testid="after-lines">
-          <summary className={summary}>
-            {after.length} {after.length === 1 ? 'check runs' : 'checks run'} from the logs after
-            the Sitting
-          </summary>
+          <summary className={summary}>After the Sitting, from the logs ({after.length})</summary>
           <ul className="mt-1 list-none">
             {after.map((a) => (
               <li key={a.item}>
@@ -246,9 +332,7 @@ function SheetFooter({ after, omitted }: { after: SheetAfter[]; omitted: SheetOm
       )}
       {omitted.length > 0 && (
         <details data-testid="omitted-lines">
-          <summary className={summary}>
-            {omitted.length} {omitted.length === 1 ? 'Item is' : 'Items are'} not on this sheet
-          </summary>
+          <summary className={summary}>Left off this sheet ({omitted.length})</summary>
           <ul className="mt-1 list-none">
             {omitted.map((o) => (
               <li key={o.item}>
@@ -398,6 +482,8 @@ interface RowProps {
   saved: SheetStepResult | undefined;
   savedVerdicts: SavedVerdicts | undefined;
   current: boolean;
+  /** True when this step starts where the previous one ended: the from chips are redundant. */
+  hideFrom: boolean;
   /** What the operator typed and has not saved, by step number; outlives a fold or a rollback. */
   draftsRef: MutableRefObject<Map<number, Draft>>;
   /** Resolves true when the server took the save (false keeps the typed boxes). */
@@ -416,6 +502,7 @@ const StepRow = memo(function StepRow({
   saved,
   savedVerdicts,
   current,
+  hideFrom,
   draftsRef,
   onSaveStep,
   onOpen,
@@ -426,6 +513,7 @@ const StepRow = memo(function StepRow({
   rowRenderProbe.hook?.(step.n);
   const [commentOpen, setCommentOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [focusNote, setFocusNote] = useState<string | null>(null);
   /** Which boxes a failed save left unsaved (their text is kept); null when nothing failed. */
   const [failed, setFailed] = useState<string[] | null>(null);
   // The typed draft is local to the row, so a keystroke renders this row and no other.
@@ -529,7 +617,7 @@ const StepRow = memo(function StepRow({
       }}
       className={clsx(
         'border-b border-slate-200 py-1 pl-1 text-[13px] leading-snug dark:border-slate-700',
-        current && 'border-l-2 border-l-sky-500 bg-sky-50/50 dark:bg-sky-950/30',
+        current && 'border-l-4 border-l-sky-600 bg-sky-50/50 dark:bg-sky-950/30',
         step.optional && 'opacity-70',
       )}
     >
@@ -570,27 +658,30 @@ const StepRow = memo(function StepRow({
             />
           )}
         </button>
-        <span className="min-w-0 font-semibold">{step.title}</span>
-        <span className={clsx('text-[11px]', KIND_CHIP[step.kind] ?? muted)}>{step.kind}</span>
+        <span className="min-w-0 text-[15px] font-semibold">{step.title}</span>
         {step.optional && (
           <span className="rounded border border-slate-400 px-1 text-[10px] text-slate-600 dark:text-slate-300">
             optional
           </span>
         )}
         {current && (
-          <span className="text-[11px] font-semibold text-sky-700 dark:text-sky-400">current</span>
+          <span className="rounded bg-sky-600 px-1.5 text-[11px] font-semibold text-white">
+            current
+          </span>
         )}
-        <span className="inline-flex flex-wrap items-center gap-0.5">
-          <span className={lbl}>from</span>
-          {step.from_.length === 0 ? (
-            <StateChip word="Launch down" help="No launch is running; Terminal 1 is free." />
-          ) : (
-            step.from_.map((w) => <StateChip key={w} word={w} help={stateHelp[w]} />)
-          )}
-        </span>
+        {!hideFrom && (
+          <span className="inline-flex flex-wrap items-center gap-0.5">
+            <span className={lbl}>from</span>
+            {step.from_.length === 0 ? (
+              <StateChip word="Launch down" help="No launch is running; Terminal 1 is free." />
+            ) : (
+              step.from_.map((w) => <StateChip key={w} word={w} help={stateHelp[w]} />)
+            )}
+          </span>
+        )}
         {step.serves.length > 0 && (
           <span className="inline-flex flex-wrap items-center gap-x-1.5">
-            <ItemLinks serves={step.serves} onOpen={onOpen} showPriority />
+            <ItemLinks serves={step.serves} onOpen={onOpen} />
           </span>
         )}
         {status === 'problem' && (
@@ -619,47 +710,65 @@ const StepRow = memo(function StepRow({
                 const hasText = a.text != null && a.text !== '';
                 const hasCmd = a.command != null && a.command !== '';
                 const labelled = a.label != null && a.label !== '';
-                return (
+                const idTag = (
+                  <>
+                    <span data-testid="sub-step" className="font-mono text-[11px] text-slate-500">
+                      {step.n}
+                      {subLetter(i)}
+                    </span>
+                    {labelled && (
+                      <span
+                        data-testid="sub-step-label"
+                        className="text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-200"
+                      >
+                        {a.label}
+                      </span>
+                    )}
+                  </>
+                );
+                const inner = (
+                  <>
+                    <span className="rounded bg-slate-200 px-1 text-[10px] dark:bg-slate-700">
+                      {a.where}
+                    </span>
+                    {hasText && <span className="font-medium">{a.text}</span>}
+                    {hasText && !hasCmd && a.fallback != null && a.fallback !== '' && (
+                      <CopyButton
+                        text={a.fallback}
+                        label="terminal fallback"
+                        title={a.fallback}
+                        variant="link"
+                      />
+                    )}
+                    {hasCmd && (
+                      <span className="flex w-full items-start gap-1.5">
+                        <code className="min-w-0 flex-1 whitespace-pre-wrap rounded border border-slate-300 bg-slate-100 px-1.5 py-1 font-mono text-xs font-medium [overflow-wrap:anywhere] dark:border-slate-600 dark:bg-slate-900">
+                          {a.command}
+                        </code>
+                        <CopyButton text={a.command ?? ''} variant="command" />
+                      </span>
+                    )}
+                  </>
+                );
+                return labelled ? (
+                  <div
+                    key={i}
+                    data-testid="sheet-action"
+                    className="grid grid-cols-1 gap-x-2 py-0.5 sm:grid-cols-[6.5rem_1fr]"
+                  >
+                    <div className="flex flex-col items-start">{idTag}</div>
+                    <div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+                      {inner}
+                    </div>
+                  </div>
+                ) : (
                   <div
                     key={i}
                     data-testid="sheet-action"
                     className="flex flex-wrap items-baseline gap-x-1.5 py-0.5"
                   >
-                    {(step.actions.length > 1 || labelled) && (
-                      <span data-testid="sub-step" className="font-mono text-[11px] text-slate-500">
-                        {step.n}
-                        {subLetter(i)}
-                      </span>
-                    )}
-                    {labelled && (
-                      <span
-                        data-testid="sub-step-label"
-                        className="text-[11px] font-bold uppercase tracking-wide text-slate-700 dark:text-slate-200"
-                      >
-                        {a.label}
-                      </span>
-                    )}
-                    <span className="rounded bg-slate-200 px-1 text-[10px] dark:bg-slate-700">
-                      {a.where}
-                    </span>
-                    {hasText && (
-                      <span className={clsx(hasCmd ? muted : 'font-medium')}>{a.text}</span>
-                    )}
-                    {hasText && !hasCmd && a.fallback != null && a.fallback !== '' && (
-                      <CopyButton
-                        text={a.fallback}
-                        label="Copy terminal command"
-                        title={a.fallback}
-                      />
-                    )}
-                    {hasCmd && (
-                      <span className="flex w-full items-start gap-1">
-                        <code className="min-w-0 flex-1 overflow-x-auto whitespace-pre-wrap break-all rounded border border-slate-300 bg-slate-100 px-1.5 py-1 font-mono text-xs font-medium dark:border-slate-600 dark:bg-slate-900">
-                          {a.command}
-                        </code>
-                        <CopyButton text={a.command ?? ''} />
-                      </span>
-                    )}
+                    {step.actions.length > 1 && idTag}
+                    {inner}
                   </div>
                 );
               })}
@@ -672,7 +781,7 @@ const StepRow = memo(function StepRow({
             label="stop if"
             text={step.stop_if}
             warning
-            tint="border-l-amber-500 bg-amber-50/60 dark:border-l-amber-500 dark:bg-amber-950/30"
+            tint="border-l-amber-500 bg-amber-100 dark:border-l-amber-500 dark:bg-amber-900/40"
           />
         )}
         {step.record != null && step.record !== '' && (
@@ -689,30 +798,40 @@ const StepRow = memo(function StepRow({
                 aria-label={`pass ${sv.item}`}
                 className={clsx(sectionBox, 'flex-col gap-0.5 border-l-emerald-500')}
               >
-                <div className="flex flex-wrap items-center gap-x-1.5">
-                  <span className="font-mono font-semibold">{sv.item}</span>
-                  <span className={clsx('min-w-0', muted)}>
-                    passes when: {sv.pass_text ?? '(the Item is gone)'}
+                <div className="flex items-start gap-1.5">
+                  <span
+                    data-testid="passes-when"
+                    title={`passes when: ${sv.pass_text ?? '(the Item is gone)'}`}
+                    className="w-24 shrink-0 cursor-help pt-1 font-mono text-[11px] font-semibold underline decoration-dotted"
+                  >
+                    {sv.item}
                   </span>
                   {prior?.verdict !== undefined && (
                     <span
                       data-testid="legacy-verdict"
                       title="Chosen at the robot before the sheet recorded notes only"
-                      className={clsx('text-[11px] font-semibold', VERDICT_COLOUR[prior.verdict])}
+                      className={clsx(
+                        'shrink-0 pt-1 text-[11px] font-semibold',
+                        VERDICT_COLOUR[prior.verdict],
+                      )}
                     >
                       saved verdict: {prior.verdict}
                     </span>
                   )}
+                  <textarea
+                    aria-label={`Notes for ${sv.item}`}
+                    placeholder={`Notes for ${sv.item}`}
+                    value={draft.verdicts[sv.item]?.notes ?? ''}
+                    readOnly={saving}
+                    onChange={(e) => setNotes(sv.item, e.target.value)}
+                    onFocus={() => setFocusNote(sv.item)}
+                    onBlur={() => setFocusNote((f) => (f === sv.item ? null : f))}
+                    rows={
+                      focusNote === sv.item || (draft.verdicts[sv.item]?.notes ?? '') !== '' ? 3 : 1
+                    }
+                    className={clsx(textarea, 'min-w-0 flex-1 resize-y')}
+                  />
                 </div>
-                <textarea
-                  aria-label={`Notes for ${sv.item}`}
-                  placeholder={`Notes for ${sv.item}`}
-                  value={draft.verdicts[sv.item]?.notes ?? ''}
-                  readOnly={saving}
-                  onChange={(e) => setNotes(sv.item, e.target.value)}
-                  rows={2}
-                  className={textarea}
-                />
               </div>
             );
           })}
@@ -878,9 +997,6 @@ function groupSteps(steps: SheetStep[]): Group[] {
   return groups;
 }
 
-const itemKey = (step: SheetStep) =>
-  [...new Set(step.serves.map((s) => s.item))].sort().join(' · ');
-
 const storeKey = (name: string) => `sheet-items:${name}`;
 function loadDeselected(name: string): string[] {
   try {
@@ -990,6 +1106,37 @@ export function SheetView({ sheet, onOpen, onSaveStep, trailing }: SheetViewProp
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+  const barKey = `sheet-bar-open:${sheet.name}`;
+  const [barOpen, setBarOpenState] = useState<boolean>(() => {
+    let stored: string | null = null;
+    try {
+      stored = window.localStorage.getItem(barKey);
+    } catch {
+      // storage denied: fall back to the default
+    }
+    if (stored !== null) return stored === '1';
+    // Open to read before Start-up; a sheet already flown from opens folded.
+    return (
+      Object.keys(sheet.results.steps).length + Object.keys(sheet.results.verdicts).length === 0
+    );
+  });
+  const [pulse, setPulse] = useState(false);
+  const setBarOpen = useCallback(
+    (o: boolean) => {
+      setBarOpenState(o);
+      try {
+        window.localStorage.setItem(barKey, o ? '1' : '0');
+      } catch {
+        // storage denied: the fold only lasts until reload
+      }
+    },
+    [barKey],
+  );
+  const revealAbort = useCallback(() => {
+    setBarOpen(true);
+    setPulse(true);
+    window.setTimeout(() => setPulse(false), 1000);
+  }, [setBarOpen]);
   const [deselected, setDeselected] = useState<string[]>(() => loadDeselected(sheet.name));
   /** Folded steps the operator opened (done ones and dimmed ones). */
   const [opened, setOpened] = useState<number[]>([]);
@@ -1018,8 +1165,12 @@ export function SheetView({ sheet, onOpen, onSaveStep, trailing }: SheetViewProp
   });
   const stableOpen = useCallback((id: string) => latest.current.onOpen(id), []);
   const stableSave = useCallback(
-    (n: number, body: Omit<SheetStepBody, 'date' | 'time'>) => latest.current.onSaveStep(n, body),
-    [],
+    async (n: number, body: Omit<SheetStepBody, 'date' | 'time'>) => {
+      const ok = await latest.current.onSaveStep(n, body);
+      if (ok) setBarOpen(false); // the rules were read before Start-up; the run steps need the room
+      return ok;
+    },
+    [setBarOpen],
   );
   const goCurrent = () => {
     const el = document.getElementById(`sheet-step-${current ?? ''}`);
@@ -1034,6 +1185,11 @@ export function SheetView({ sheet, onOpen, onSaveStep, trailing }: SheetViewProp
     (n: number) => setOpened((o) => (o.includes(n) ? o.filter((x) => x !== n) : o)),
     [],
   );
+  const hideFrom = (step: SheetStep) => {
+    const i = sheet.steps.indexOf(step);
+    const prev = i > 0 ? sheet.steps[i - 1] : undefined;
+    return prev !== undefined && prev.to.join('\u0000') === step.from_.join('\u0000');
+  };
   const dimmed = (step: SheetStep) =>
     step.serves.length > 0 && step.serves.every((s) => deselected.includes(s.item));
   return (
@@ -1059,155 +1215,143 @@ export function SheetView({ sheet, onOpen, onSaveStep, trailing }: SheetViewProp
         )}
         <div ref={stickyRef} className="sticky top-0 z-30">
           {(sheet.rules ?? []).length > 0 || sheet.abort != null ? (
-            <SafetyBar rules={sheet.rules ?? []} abort={sheet.abort ?? null} />
+            <SafetyBar
+              rules={sheet.rules ?? []}
+              abort={sheet.abort ?? null}
+              open={barOpen}
+              onOpen={setBarOpen}
+              pulse={pulse}
+            />
           ) : null}
-          <div
-            data-testid="item-picker"
-            className="flex h-8 items-center gap-1 overflow-x-auto whitespace-nowrap border-b border-slate-300 bg-white px-1 text-[11px] dark:border-slate-600 dark:bg-slate-900"
-          >
-            <span className={muted}>Items</span>
-            {items.map((sv) => {
-              const on = !deselected.includes(sv.item);
-              const low = sv.priority === 'low';
-              return (
-                <button
-                  key={sv.item}
-                  type="button"
-                  aria-pressed={on}
-                  title={`${sv.title}${low ? ' (optional, low priority)' : ''}`}
-                  onClick={() =>
-                    changeDeselected(
-                      on ? [...deselected, sv.item] : deselected.filter((x) => x !== sv.item),
-                    )
-                  }
-                  className={clsx(
-                    'shrink-0 rounded border px-1.5 font-mono leading-5',
-                    low && 'border-dashed italic',
-                    on
-                      ? 'border-slate-700 bg-slate-800 text-white dark:border-slate-300 dark:bg-slate-200 dark:text-slate-900'
-                      : 'border-slate-300 text-slate-400 line-through dark:border-slate-600',
-                  )}
-                >
-                  {sv.item}
-                  {low ? ' (opt)' : ''}
-                </button>
-              );
-            })}
-            <button
-              type="button"
-              className={clsx(tiny, 'shrink-0')}
-              onClick={() => changeDeselected([])}
-            >
-              All
-            </button>
-            <button
-              type="button"
-              className={clsx(tiny, 'shrink-0')}
-              onClick={() => changeDeselected(items.map((i) => i.item))}
-            >
-              None
-            </button>
-            {trailing !== undefined && <span className="ml-auto shrink-0 pl-2">{trailing}</span>}
-          </div>
         </div>
-        {groups.map((g) => {
-          // Same rule as the rail: every recorded Step counts, a Problem Step included.
-          const done = g.steps.filter(
-            (s) =>
-              railState(
-                sheet.results.steps[String(s.n)],
-                sheet.results.verdicts[String(s.n)],
-                s,
-              ) !== 'untouched',
-          ).length;
-          let prevKey: string | null = null;
-          return (
-            <section key={g.key} data-testid="launch-group">
-              <div
-                data-testid="launch-header"
-                style={{ top: 'var(--sheet-sticky-h, 2rem)' }}
-                className="sticky z-20 flex h-6 items-center gap-2 border-b border-slate-300 bg-slate-100 px-1 text-xs dark:border-slate-600 dark:bg-slate-800"
+        <div
+          data-testid="item-picker"
+          className="flex h-8 items-center gap-1 overflow-x-auto whitespace-nowrap border-b border-slate-300 bg-white px-1 text-[11px] dark:border-slate-600 dark:bg-slate-900"
+        >
+          <span className={muted}>Items</span>
+          {items.map((sv) => {
+            const on = !deselected.includes(sv.item);
+            const low = sv.priority === 'low';
+            return (
+              <button
+                key={sv.item}
+                type="button"
+                aria-pressed={on}
+                title={`${sv.title}${low ? ' (optional, low priority)' : ''}`}
+                onClick={() =>
+                  changeDeselected(
+                    on ? [...deselected, sv.item] : deselected.filter((x) => x !== sv.item),
+                  )
+                }
+                className={clsx(
+                  'shrink-0 rounded border px-1.5 font-mono leading-5',
+                  low && 'border-dashed italic',
+                  on
+                    ? 'border-slate-400 bg-white text-slate-700 dark:border-slate-500 dark:bg-slate-900 dark:text-slate-200'
+                    : 'border-slate-300 text-slate-400 line-through dark:border-slate-600',
+                )}
               >
-                <span className="font-semibold">{g.title}</span>
-                <span className={clsx('min-w-0 flex-1 truncate', muted)}>{g.label}</span>
-                <span data-testid="launch-progress" className="font-mono text-[11px]">
-                  {done}/{g.steps.length}
-                </span>
-              </div>
-              <ol>
-                {g.steps.flatMap((step) => {
-                  const key = itemKey(step);
-                  const out = [];
-                  if (key !== prevKey) {
-                    out.push(
-                      <li
-                        key={`sub-${step.n}`}
-                        data-testid="item-subheader"
-                        className="flex items-center gap-1 pl-1 pt-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300"
-                      >
-                        {key === '' ? (
-                          'setup'
-                        ) : (
-                          <ItemLinks
-                            serves={[...new Map(step.serves.map((s) => [s.item, s])).values()]}
-                            onOpen={stableOpen}
-                          />
-                        )}
-                      </li>,
-                    );
-                    prevKey = key;
-                  }
-                  const open = opened.includes(step.n);
-                  const isCur = step.n === current;
-                  const saved = sheet.results.steps[String(step.n)];
-                  const savedVerdicts = sheet.results.verdicts[String(step.n)];
-                  if (dimmed(step) && !open)
-                    out.push(
-                      <FoldedRow
-                        key={step.n}
-                        step={step}
-                        kind="dim"
-                        status={saved?.status ?? null}
-                        savedAt={savedAtOf(saved, savedVerdicts)}
-                        onToggle={toggleOpened}
-                        onOpen={stableOpen}
-                      />,
-                    );
-                  else if (isDone(saved, savedVerdicts, step) && !open && !isCur)
-                    out.push(
-                      <FoldedRow
-                        key={step.n}
-                        step={step}
-                        kind="done"
-                        status={saved?.status ?? null}
-                        savedAt={savedAtOf(saved, savedVerdicts)}
-                        onToggle={toggleOpened}
-                        onOpen={stableOpen}
-                      />,
-                    );
-                  else
-                    out.push(
-                      <StepRow
-                        key={step.n}
-                        step={step}
-                        stateHelp={sheet.state_help}
-                        saved={saved}
-                        savedVerdicts={savedVerdicts}
-                        current={isCur}
-                        draftsRef={draftsRef}
-                        onSaveStep={stableSave}
-                        onOpen={stableOpen}
-                        open={open}
-                        onToggle={toggleOpened}
-                        onClose={closeOpened}
-                      />,
-                    );
-                  return out;
-                })}
-              </ol>
-            </section>
-          );
-        })}
+                {sv.item}
+                {low ? ' (opt)' : ''}
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            className={clsx(tiny, 'shrink-0')}
+            onClick={() => changeDeselected([])}
+          >
+            All
+          </button>
+          <button
+            type="button"
+            className={clsx(tiny, 'shrink-0')}
+            onClick={() => changeDeselected(items.map((i) => i.item))}
+          >
+            None
+          </button>
+          {trailing !== undefined && <span className="ml-auto shrink-0 pl-2">{trailing}</span>}
+        </div>
+        <AbortCtx.Provider value={revealAbort}>
+          {groups.map((g) => {
+            // Same rule as the rail: every recorded Step counts, a Problem Step included.
+            const done = g.steps.filter(
+              (s) =>
+                railState(
+                  sheet.results.steps[String(s.n)],
+                  sheet.results.verdicts[String(s.n)],
+                  s,
+                ) !== 'untouched',
+            ).length;
+            return (
+              <section key={g.key} data-testid="launch-group">
+                <div
+                  data-testid="launch-header"
+                  style={{ top: 'var(--sheet-sticky-h, 0px)' }}
+                  className="sticky z-20 flex h-6 items-center gap-2 border-b border-slate-300 bg-slate-100 px-1 text-xs dark:border-slate-600 dark:bg-slate-800"
+                >
+                  <span className="font-semibold">{g.title}</span>
+                  <span className={clsx('min-w-0 flex-1 truncate', muted)}>{g.label}</span>
+                  <span data-testid="launch-progress" className="font-mono text-[11px]">
+                    {done}/{g.steps.length}
+                  </span>
+                </div>
+                <ol>
+                  {g.steps.flatMap((step) => {
+                    const out = [];
+                    const open = opened.includes(step.n);
+                    const isCur = step.n === current;
+                    const saved = sheet.results.steps[String(step.n)];
+                    const savedVerdicts = sheet.results.verdicts[String(step.n)];
+                    if (dimmed(step) && !open)
+                      out.push(
+                        <FoldedRow
+                          key={step.n}
+                          step={step}
+                          kind="dim"
+                          status={saved?.status ?? null}
+                          savedAt={savedAtOf(saved, savedVerdicts)}
+                          onToggle={toggleOpened}
+                          onOpen={stableOpen}
+                        />,
+                      );
+                    else if (isDone(saved, savedVerdicts, step) && !open && !isCur)
+                      out.push(
+                        <FoldedRow
+                          key={step.n}
+                          step={step}
+                          kind="done"
+                          status={saved?.status ?? null}
+                          savedAt={savedAtOf(saved, savedVerdicts)}
+                          onToggle={toggleOpened}
+                          onOpen={stableOpen}
+                        />,
+                      );
+                    else
+                      out.push(
+                        <StepRow
+                          key={step.n}
+                          step={step}
+                          stateHelp={sheet.state_help}
+                          saved={saved}
+                          savedVerdicts={savedVerdicts}
+                          current={isCur}
+                          hideFrom={hideFrom(step)}
+                          draftsRef={draftsRef}
+                          onSaveStep={stableSave}
+                          onOpen={stableOpen}
+                          open={open}
+                          onToggle={toggleOpened}
+                          onClose={closeOpened}
+                        />,
+                      );
+                    return out;
+                  })}
+                </ol>
+              </section>
+            );
+          })}
+        </AbortCtx.Provider>
         <SheetFooter after={sheet.after ?? []} omitted={sheet.omitted ?? []} />
         <div className="sticky bottom-0 mt-2 flex justify-center bg-gradient-to-t from-white to-transparent py-1 dark:from-slate-900">
           {current !== null ? (

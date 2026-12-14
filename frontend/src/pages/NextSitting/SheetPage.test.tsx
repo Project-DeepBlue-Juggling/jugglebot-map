@@ -113,7 +113,7 @@ describe('Sitting sheet page', () => {
     expect(within(tidy).getByText('optional')).toBeInTheDocument();
     expect(tidy).toHaveAttribute('data-optional', 'true');
     expect(within(fly).getAllByTestId('verdict-row')).toHaveLength(2);
-    expect(within(fly).getByText(/it also works/)).toBeInTheDocument();
+    expect(within(fly).getByTitle(/it also works/)).toBeInTheDocument();
     expect(within(fly).getByText('record')).toBeInTheDocument();
     expect(within(launch).queryByText('record')).toBeNull();
     expect(within(fly).getByText('stop if')).toBeInTheDocument();
@@ -553,7 +553,11 @@ describe('Sitting sheet page', () => {
           '2': { status: 'problem', comments: '', saved_at: '2026-11-10 09:00' },
         },
       }),
-      steps: [step({ n: 1, title: 'Prep' }), step({ n: 2, title: 'Go' }), step({ n: 3, title: 'End' })],
+      steps: [
+        step({ n: 1, title: 'Prep' }),
+        step({ n: 2, title: 'Go' }),
+        step({ n: 3, title: 'End' }),
+      ],
     };
     renderApp('/next-sitting', <NextSittingRoute />);
     const before = (await screen.findAllByTestId('sheet-rail-strip')).map((s) => s.dataset.state);
@@ -638,7 +642,7 @@ describe('Sitting sheet page', () => {
     expect(strips[1]).toHaveClass('bg-emerald-500');
   });
 
-  it('groups steps by launch with item sub-headers and a setup sub-header', async () => {
+  it('groups steps by launch', async () => {
     sheet = {
       ...sheet,
       steps: [
@@ -656,8 +660,8 @@ describe('Sitting sheet page', () => {
       'Launch 1main0/2',
       'Launch 2cand0/1',
     ]);
-    const subs = screen.getAllByTestId('item-subheader').map((h) => h.textContent);
-    expect(subs).toEqual(['setup', 'BUG-1', 'BUG-1BUG-2', 'setup']);
+    // The per-Item sub-headers were removed: the Item IDs are in each title row.
+    expect(screen.queryAllByTestId('item-subheader')).toHaveLength(0);
   });
 
   it('deselecting Items folds the steps that serve only them, and survives throwing localStorage', async () => {
@@ -711,6 +715,13 @@ describe('Sitting sheet page', () => {
   });
 
   it('shows the state description on hover and keyboard focus', async () => {
+    // A step that does not start where the previous one ended shows its from chips.
+    sheet = {
+      ...sheet,
+      steps: (sheet.steps as Record<string, unknown>[]).map((s) =>
+        s.n === 3 ? { ...s, from_: ['launched', 'level'] } : s,
+      ),
+    };
     renderApp('/next-sitting', <NextSittingRoute />);
     await screen.findAllByTestId('sheet-step');
     const chip = screen.getAllByText('launched')[0] as HTMLElement;
@@ -898,15 +909,17 @@ describe('Sitting sheet page', () => {
     const cards = await screen.findAllByTestId('sheet-step');
     const first = cards[0] as HTMLElement;
     const doGroup = within(first).getByRole('group', { name: 'do' });
-    expect(within(doGroup).getAllByTestId('sub-step').map((e) => e.textContent)).toEqual([
-      '1a',
-      '1b',
-    ]);
+    expect(
+      within(doGroup)
+        .getAllByTestId('sub-step')
+        .map((e) => e.textContent),
+    ).toEqual(['1a', '1b']);
     const see = within(first).getByRole('group', { name: 'see' });
-    expect(within(see).getAllByRole('listitem').map((e) => e.textContent)).toEqual([
-      'line one',
-      'line two',
-    ]);
+    expect(
+      within(see)
+        .getAllByRole('listitem')
+        .map((e) => e.textContent),
+    ).toEqual(['line one', 'line two']);
     const stop = within(first).getByRole('group', { name: 'stop if' });
     expect(stop).toHaveAttribute('data-warning', 'true');
     expect(within(stop).getAllByRole('listitem')).toHaveLength(2);

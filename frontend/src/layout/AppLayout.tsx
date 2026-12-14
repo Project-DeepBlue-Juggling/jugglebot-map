@@ -34,6 +34,8 @@ export default function AppLayout() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   // "+ New" button and plain `n` open the five-field new-item modal.
   const [newOpen, setNewOpen] = useState(false);
+  /** Below 768 px the nav is hidden behind a menu button and opens as an overlay. */
+  const [navOpen, setNavOpen] = useState(false);
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if (!isShortcutTarget() || hasModifier(e)) return;
@@ -52,8 +54,12 @@ export default function AppLayout() {
   return (
     <div className="flex h-full flex-col overflow-hidden">
       <HealthBanner />
-      <div className="flex min-h-0 flex-1 overflow-hidden bg-slate-50 text-slate-900 dark:bg-slate-900 dark:text-slate-100">
-        <aside className="flex w-56 flex-col border-r border-slate-200 bg-white px-3 py-4 dark:border-slate-700 dark:bg-slate-800">
+      <div className="relative flex min-h-0 flex-1 overflow-hidden bg-slate-50 text-slate-900 dark:bg-slate-900 dark:text-slate-100">
+        <aside
+          data-testid="app-nav"
+          onClick={() => setNavOpen(false)}
+          className={`${navOpen ? 'absolute inset-y-0 left-0 z-50 flex' : 'hidden'} w-56 shrink-0 flex-col border-r border-slate-200 bg-white px-3 py-4 dark:border-slate-700 dark:bg-slate-800 md:static md:flex`}
+        >
           <div className="mb-6 flex shrink-0 items-center justify-between px-2">
             <div className="text-lg font-semibold">Jugglebot map</div>
           </div>
@@ -129,7 +135,16 @@ export default function AppLayout() {
             Keyboard shortcuts
           </button>
         </aside>
-        <main className="flex flex-1 flex-col overflow-hidden">
+        <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
+          <button
+            type="button"
+            aria-label="Menu"
+            aria-expanded={navOpen}
+            onClick={() => setNavOpen((v) => !v)}
+            className="m-1 w-9 shrink-0 self-start rounded border border-slate-300 px-2 py-1 text-sm md:hidden dark:border-slate-600"
+          >
+            ☰
+          </button>
           <div className="min-h-0 flex-1 overflow-hidden">
             <Outlet />
           </div>
