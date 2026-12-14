@@ -74,6 +74,17 @@ def test_list_and_get(c):
     assert s3["serves"][0]["verdict"] is False
 
 
+def test_full_object_lean_fields(c):
+    """Every lean-sheet field is present on an old-format sheet: empty or null, never omitted."""
+    data = c.get("/api/v1/sheets/" + NAME).json()
+    assert data["rules"] == [] and data["abort"] is None
+    assert data["after"] == [] and data["omitted"] == []
+    for st in data["steps"]:
+        assert st["stop_if"] == "smoke"
+        for a in st["actions"]:
+            assert a["label"] is None and a["fallback"] is None
+
+
 def test_404(c):
     assert c.get("/api/v1/sheets/2026-01-01-robot").status_code == 404
     assert c.get("/api/v1/sheets/not-a-name").status_code == 404

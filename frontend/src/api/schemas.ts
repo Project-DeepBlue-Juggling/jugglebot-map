@@ -544,6 +544,10 @@ export const SheetAction = z.object({
   where: z.string(),
   text: z.string().nullish(),
   command: z.string().nullish(),
+  /** A sub-step heading inside a card (Before / Build / Launch ...). */
+  label: z.string().nullish(),
+  /** The terminal equivalent of a GUI action (an action with `text`); copied, never shown inline. */
+  fallback: z.string().nullish(),
 });
 export type SheetAction = z.infer<typeof SheetAction>;
 
@@ -555,13 +559,28 @@ export const SheetStep = z.object({
   to: z.array(z.string()),
   actions: z.array(SheetAction),
   see: z.string(),
-  stop_if: z.string(),
+  /** Optional since the lean sheets: absent or null renders nothing. */
+  stop_if: z.string().nullish(),
   record: z.string().nullish(),
   new_launch: z.boolean().nullish(),
   optional: z.boolean(),
   serves: z.array(SheetServe),
 });
 export type SheetStep = z.infer<typeof SheetStep>;
+
+export const SheetAfter = z.object({
+  item: z.string(),
+  do: z.array(z.number()).nullish(),
+  how: z.string(),
+});
+export type SheetAfter = z.infer<typeof SheetAfter>;
+
+export const SheetOmitted = z.object({
+  item: z.string(),
+  do: z.array(z.number()).nullish(),
+  reason: z.string(),
+});
+export type SheetOmitted = z.infer<typeof SheetOmitted>;
 
 export const SheetStepResult = z.object({
   status: z.string().nullable(),
@@ -596,6 +615,14 @@ export const Sheet = z.object({
   date: z.string(),
   rig: z.string(),
   steps: z.array(SheetStep),
+  /** Standing safety rules, pinned once at the top of the page. Absent on an old sheet. */
+  rules: z.array(z.string()).nullish(),
+  /** The one stand-down sequence ("ABORT = a > b > c"). */
+  abort: z.string().nullish(),
+  /** Item checks the debrief runs from the logs; not operator work. */
+  after: z.array(SheetAfter).nullish(),
+  /** Items deliberately not on this sheet, each with its reason. */
+  omitted: z.array(SheetOmitted).nullish(),
   results: SheetResults,
   /** `mapkit sheet check` against the Items and firmware now; non-empty = the sheet is stale. */
   check_errors: z.array(z.string()),

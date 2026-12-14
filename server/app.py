@@ -303,6 +303,17 @@ def create_app(repo: Union[str, MapConfig, None] = None, dist_dir: Optional[str]
             for sv in st.get("serves") or []:
                 hits = ix.by_short.get(sv.get("item"), [])
                 sv["task_id"] = hits[0].id if len(hits) == 1 else None
+        # Full-object rule: the lean-sheet fields are always present, null/empty where the sheet has none.
+        out["rules"] = list(out.get("rules") or [])
+        out["abort"] = out.get("abort") or None
+        out["after"] = list(out.get("after") or [])
+        out["omitted"] = list(out.get("omitted") or [])
+        for st in out.get("steps") or []:
+            st["stop_if"] = st.get("stop_if") or None
+            st["record"] = st.get("record") or None
+            # copies: enrich shares the action dicts with the raw sheet that check_sheet validates
+            st["actions"] = [dict(a, label=a.get("label") or None, fallback=a.get("fallback") or None)
+                             for a in st.get("actions") or []]
         out["name"] = name
         out["state_help"] = dict(getattr(sheetlib, "STATE_HELP", {}) or {})
         # The sheet against the Items and firmware as they are NOW: a flash or a new Sitting
