@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ComponentProps } from 'react';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { SheetView } from './SheetView';
 
 type Sheet = ComponentProps<typeof SheetView>['sheet'];
@@ -41,46 +41,61 @@ afterEach(() => {
 });
 
 describe('lean sheet fields', () => {
-  it('renders the rules and the ABORT sequence once, and a folding toggle keeps the bar', () => {
+  it('shows no safety bar; the ABORT chip opens a numbered popover and Escape closes it', () => {
     show(
       base({
-        rules: ['Stand clear before Enter.', 'A second drop: ABORT.'],
+        rules: ['Stand clear before Enter.'],
         abort: 'ABORT = Ctrl-C the goal > GUI hold IDLE > tell a Session.',
         steps: [step({ stop_if: 'Fault: ABORT.' })],
       }),
     );
-    const bar = screen.getByTestId('safety-bar');
-    expect(within(bar).getByText('Stand clear before Enter.')).toBeInTheDocument();
-    const seq = within(bar).getByTestId('abort-sequence');
-    expect(within(seq).getAllByRole('listitem')).toHaveLength(3); // the 3 numbered stand-down steps
-    expect(within(seq).getByText('GUI hold IDLE')).toBeInTheDocument();
-    // ABORT in a rule and in a step's stop_if is the same chip.
-    expect(within(screen.getByTestId('sheet-step')).getByTestId('abort-chip')).toBeInTheDocument();
-    fireEvent.click(within(bar).getByRole('button', { name: /Hide rules \(2\)/ }));
-    expect(within(bar).queryByText('Stand clear before Enter.')).toBeNull();
-    expect(within(bar).getByTestId('abort-line')).toBeInTheDocument();
+    expect(screen.queryByTestId('safety-bar')).toBeNull();
+    expect(screen.queryByText('Stand clear before Enter.')).toBeNull();
+    expect(screen.queryByTestId('abort-popover')).toBeNull();
+    fireEvent.click(screen.getByTestId('abort-chip'));
+    const pop = screen.getByTestId('abort-popover');
+    expect(within(pop).getAllByRole('listitem')).toHaveLength(3); // numbered, split on " > "
+    expect(within(pop).getByText('GUI hold IDLE')).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByTestId('abort-popover')).toBeNull();
+    fireEvent.click(screen.getByTestId('abort-chip'));
+    expect(screen.getByTestId('abort-popover')).toBeInTheDocument();
+    fireEvent.mouseDown(document.body); // a click outside closes it
+    expect(screen.queryByTestId('abort-popover')).toBeNull();
   });
 
-  it('folds the bar on the first save and a step ABORT chip reopens it with a pulse', async () => {
-    const onSave = vi.fn(() => Promise.resolve(true));
-    render(
-      <SheetView
-        sheet={base({
-          rules: ['A: b.'],
-          abort: 'ABORT = one > two',
-          steps: [step({ stop_if: 'Fault: ABORT.' })],
-        })}
-        onOpen={() => undefined}
-        onSaveStep={onSave}
-      />,
+  it('renders a plain ABORT chip, no popover, when the sheet has no abort sequence', () => {
+    show(base({ steps: [step({ stop_if: 'Fault: ABORT.' })] }));
+    const chip = screen.getByTestId('abort-chip');
+    expect(chip.tagName).toBe('SPAN');
+    fireEvent.click(chip);
+    expect(screen.queryByTestId('abort-popover')).toBeNull();
+  });
+
+  it('colours where chips by place and keeps row labels reachable by name', () => {
+    show(
+      base({
+        steps: [
+          step({
+            actions: [
+              { where: 'Terminal 1', command: 'a' },
+              { where: 'Terminal 2', command: 'b' },
+              { where: 'GUI', text: 'click' },
+              { where: 'Hands', text: 'press' },
+            ],
+          }),
+        ],
+      }),
     );
-    const bar = screen.getByTestId('safety-bar');
-    expect(within(bar).getByText('A:').tagName).toBe('B'); // the rule's trigger is bold
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-    await waitFor(() => expect(within(bar).queryByTestId('abort-sequence')).toBeNull());
-    expect(window.localStorage.getItem('sheet-bar-open:2026-12-16-robot')).toBe('0');
-    fireEvent.click(within(screen.getByTestId('sheet-step')).getByTestId('abort-chip'));
-    expect(within(bar).getByTestId('abort-sequence').className).toContain('ring-2');
+    const chips = screen.getAllByTestId('where-chip');
+    expect(chips.map((c) => c.className.match(/(violet|blue|teal|fuchsia)/)?.[1])).toEqual([
+      'violet',
+      'blue',
+      'teal',
+      'fuchsia',
+    ]);
+    expect(screen.getByRole('group', { name: 'see' })).toBeInTheDocument();
+    expect(screen.getByTestId('step-kind')).toHaveAttribute('title', 'run');
   });
 
   it('puts passes-when on the Item ID tooltip and grows the notes box on focus', () => {
@@ -117,9 +132,8 @@ describe('lean sheet fields', () => {
     expect(Number(box.rows)).toBe(3);
   });
 
-  it('renders no safety bar and no stop-if label when the sheet has neither', () => {
+  it('renders no stop-if label when the step has none', () => {
     show(base({ rules: [], abort: null }));
-    expect(screen.queryByTestId('safety-bar')).toBeNull();
     expect(screen.queryByText('stop if')).toBeNull();
   });
 

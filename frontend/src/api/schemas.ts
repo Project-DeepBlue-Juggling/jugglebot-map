@@ -615,9 +615,9 @@ export const Sheet = z.object({
   date: z.string(),
   rig: z.string(),
   steps: z.array(SheetStep),
-  /** Standing safety rules, pinned once at the top of the page. Absent on an old sheet. */
+  /** Standing safety rules: parsed so old payloads load, no longer rendered anywhere. */
   rules: z.array(z.string()).nullish(),
-  /** The one stand-down sequence ("ABORT = a > b > c"). */
+  /** The one stand-down sequence ("ABORT = a > b > c"), shown only in the ABORT chip popover. */
   abort: z.string().nullish(),
   /** Item checks the debrief runs from the logs; not operator work. */
   after: z.array(SheetAfter).nullish(),

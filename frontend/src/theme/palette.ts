@@ -210,3 +210,47 @@ export const STEP_RAIL_STATES: Record<StepRailState, { label: string; fill: stri
   problem: { label: 'Problem', fill: 'bg-red-500 dark:bg-red-400' },
   skipped: { label: 'Skipped', fill: 'bg-amber-400 dark:bg-amber-300' },
 };
+
+/**
+ * Sitting sheet "where" hues: one fixed colour per place an action happens, used for the where chip
+ * and the thin left edge of that action's command box. `chip` is the label, `edge` the border-l.
+ */
+export type WhereKey = 'terminal1' | 'terminal2' | 'gui' | 'hands' | 'other';
+export const WHERE_HUES: Record<WhereKey, { chip: string; edge: string }> = {
+  terminal1: {
+    chip: 'bg-violet-100 text-violet-800 dark:bg-violet-950/60 dark:text-violet-300',
+    edge: 'border-l-violet-500 dark:border-l-violet-400',
+  },
+  terminal2: {
+    chip: 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300',
+    edge: 'border-l-blue-500 dark:border-l-blue-400',
+  },
+  gui: {
+    chip: 'bg-teal-100 text-teal-800 dark:bg-teal-950/60 dark:text-teal-300',
+    edge: 'border-l-teal-500 dark:border-l-teal-400',
+  },
+  hands: {
+    chip: 'bg-fuchsia-100 text-fuchsia-800 dark:bg-fuchsia-950/60 dark:text-fuchsia-300',
+    edge: 'border-l-fuchsia-500 dark:border-l-fuchsia-400',
+  },
+  other: {
+    chip: 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200',
+    edge: 'border-l-slate-400',
+  },
+};
+
+export function whereKey(where: string): WhereKey {
+  const w = where.trim().toLowerCase();
+  if (w === 'terminal 1') return 'terminal1';
+  if (w === 'terminal 2') return 'terminal2';
+  if (w === 'gui') return 'gui';
+  if (w === 'hands' || w === 'hand') return 'hands';
+  return 'other';
+}
+
+/** Step kind hues (the small icon by the step number). */
+export const STEP_KIND_HUES: Record<string, string> = {
+  setup: 'text-slate-500 dark:text-slate-400',
+  run: 'text-indigo-600 dark:text-indigo-400',
+  restore: 'text-orange-600 dark:text-orange-400',
+};

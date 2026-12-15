@@ -430,7 +430,7 @@ describe('Sitting sheet page', () => {
     fireEvent.click(within(first).getByRole('button', { name: 'Skipped' }));
     await waitFor(() => expect(posted).toMatchObject({ status: 'skipped', comments: '' }));
     const folded = await screen.findByTestId('sheet-step-done');
-    expect(folded).toHaveTextContent('–');
+    expect(folded.querySelector('[data-state="skipped"]')).not.toBeNull();
     expect(screen.getByTestId('launch-progress')).toHaveTextContent('1/3');
   });
 
