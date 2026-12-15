@@ -150,13 +150,12 @@ describe('Sitting sheet page', () => {
     await screen.findAllByTestId('sheet-step');
     // no pass/fail/pending control and no override anywhere
     expect(screen.queryByRole('button', { name: /^(Pass|Fail|Pending) BUG-1$/ })).toBeNull();
-    // comments are not open by default; the Item's notes box is
-    expect(screen.queryByLabelText('Comments for step 2')).toBeNull();
+    // a step that wants feedback (an Item's notes) opens its comment box by default
+    expect(screen.getByLabelText('Comments for step 2')).toBeInTheDocument();
     const fly = screen.getAllByTestId('sheet-step')[1] as HTMLElement;
     const save = within(fly).getByRole('button', { name: 'Save feedback' });
     expect(save).toBeDisabled();
     fireEvent.change(screen.getByLabelText('Notes for BUG-1'), { target: { value: 'clean' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Comment on step 2' }));
     fireEvent.change(screen.getByLabelText('Comments for step 2'), { target: { value: 'ok' } });
     fireEvent.click(save);
     await waitFor(() => expect(posted).not.toBeNull());
@@ -195,7 +194,6 @@ describe('Sitting sheet page', () => {
     renderApp('/next-sitting', <NextSittingRoute />);
     await screen.findAllByTestId('sheet-step');
     const fly = screen.getAllByTestId('sheet-step')[1] as HTMLElement;
-    fireEvent.click(within(fly).getByRole('button', { name: 'Comment on step 2' }));
     fireEvent.change(screen.getByLabelText('Comments for step 2'), { target: { value: 'gen' } });
     fireEvent.change(screen.getByLabelText('Notes for BUG-1'), { target: { value: 'n1' } });
     fireEvent.change(screen.getByLabelText('Notes for BUG-2'), { target: { value: 'n2' } });
@@ -248,8 +246,6 @@ describe('Sitting sheet page', () => {
     );
     renderApp('/next-sitting', <NextSittingRoute />);
     await screen.findAllByTestId('sheet-step');
-    const fly = screen.getAllByTestId('sheet-step')[1] as HTMLElement;
-    fireEvent.click(within(fly).getByRole('button', { name: 'Comment on step 2' }));
     fireEvent.change(screen.getByLabelText('Comments for step 2'), { target: { value: 'gen' } });
     fireEvent.change(screen.getByLabelText('Notes for BUG-2'), { target: { value: 'n2' } });
     fireEvent.keyDown(screen.getByLabelText('Comments for step 2'), {
@@ -326,7 +322,6 @@ describe('Sitting sheet page', () => {
       />,
     );
     const fly = screen.getAllByTestId('sheet-step')[1] as HTMLElement;
-    fireEvent.click(within(fly).getByRole('button', { name: 'Comment on step 2' }));
     fireEvent.change(screen.getByLabelText('Notes for BUG-2'), { target: { value: 'n2' } });
     fireEvent.click(within(fly).getByRole('button', { name: 'Save feedback' }));
     const msg = await screen.findByTestId('step-save-failed');
@@ -738,7 +733,6 @@ describe('Sitting sheet page', () => {
   it('typing in one row renders only that row', async () => {
     renderApp('/next-sitting', <NextSittingRoute />);
     await screen.findAllByTestId('sheet-step');
-    fireEvent.click(screen.getByRole('button', { name: 'Comment on step 2' }));
     const box = screen.getByLabelText('Comments for step 2');
     const seen: number[] = [];
     rowRenderProbe.hook = (n) => seen.push(n);

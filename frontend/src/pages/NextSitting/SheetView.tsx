@@ -5,10 +5,12 @@ import {
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type MutableRefObject,
+  type TextareaHTMLAttributes,
   type ReactNode,
 } from 'react';
 import clsx from 'clsx';
@@ -77,6 +79,22 @@ const tiny =
   'rounded border border-slate-300 px-1.5 text-[11px] leading-5 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-600 dark:hover:bg-slate-700';
 const textarea =
   'w-full rounded border border-slate-300 bg-white p-1 text-xs dark:border-slate-600 dark:bg-slate-900';
+
+/** A textarea that grows with its content (no inner scrollbar) up to 40vh, then scrolls. */
+function AutoTextarea(props: TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  const value = props.value;
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el == null) return;
+    el.style.height = 'auto';
+    const max = Math.round(window.innerHeight * 0.4);
+    const h = el.scrollHeight;
+    el.style.height = `${Math.min(h, max)}px`;
+    el.style.overflowY = h > max ? 'auto' : 'hidden';
+  }, [value]);
+  return <textarea ref={ref} {...props} />;
+}
 
 const sectionBox = 'flex border-l-2 pl-1';
 const ROW_ICON: Record<string, ReactNode> = {
@@ -500,9 +518,12 @@ const StepRow = memo(function StepRow({
   onClose,
 }: RowProps) {
   rowRenderProbe.hook?.(step.n);
-  const [commentOpen, setCommentOpen] = useState(false);
+  // A step that wants feedback (a record line or an Item's notes) opens its comment box up front.
+  const [commentOpen, setCommentOpen] = useState(
+    (step.record != null && step.record !== '') || verdictItems(step).length > 0,
+  );
+  const anyLabel = step.actions.some((a) => a.label != null && a.label !== '');
   const [saving, setSaving] = useState(false);
-  const [focusNote, setFocusNote] = useState<string | null>(null);
   /** Which boxes a failed save left unsaved (their text is kept); null when nothing failed. */
   const [failed, setFailed] = useState<string[] | null>(null);
   // The typed draft is local to the row, so a keystroke renders this row and no other.
@@ -739,6 +760,7 @@ const StepRow = memo(function StepRow({
             </span>
             <div className="min-w-0 flex-1">
               {step.actions.map((a, i) => {
+                const showIds = anyLabel || step.actions.length > 1;
                 const wk = whereKey(a.where);
                 const hasText = a.text != null && a.text !== '';
                 const hasCmd = a.command != null && a.command !== '';
@@ -759,27 +781,31 @@ const StepRow = memo(function StepRow({
                     )}
                   </>
                 );
-                const inner = (
-                  <>
-                    <span
-                      data-testid="where-chip"
-                      className={clsx(
-                        'inline-flex items-center gap-1 rounded px-1 text-[10px] font-semibold',
-                        WHERE_HUES[wk].chip,
+                const stack = (
+                  <div className="flex min-w-0 flex-col gap-0.5">
+                    <div>
+                      <span
+                        data-testid="where-chip"
+                        className={clsx(
+                          'mr-1.5 inline-flex items-center gap-1 rounded px-1 align-baseline text-[10px] font-semibold',
+                          WHERE_HUES[wk].chip,
+                        )}
+                      >
+                        <WhereIcon k={wk} size={11} />
+                        {a.where}
+                      </span>
+                      {hasText && <span className="font-medium">{a.text}</span>}
+                      {hasText && !hasCmd && a.fallback != null && a.fallback !== '' && (
+                        <span className="ml-1.5">
+                          <CopyButton
+                            text={a.fallback}
+                            label="terminal fallback"
+                            title={a.fallback}
+                            variant="link"
+                          />
+                        </span>
                       )}
-                    >
-                      <WhereIcon k={wk} size={11} />
-                      {a.where}
-                    </span>
-                    {hasText && <span className="font-medium">{a.text}</span>}
-                    {hasText && !hasCmd && a.fallback != null && a.fallback !== '' && (
-                      <CopyButton
-                        text={a.fallback}
-                        label="terminal fallback"
-                        title={a.fallback}
-                        variant="link"
-                      />
-                    )}
+                    </div>
                     {hasCmd && (
                       <span className="flex w-full items-start gap-1.5">
                         <code
@@ -793,27 +819,23 @@ const StepRow = memo(function StepRow({
                         <CopyButton text={a.command ?? ''} variant="command" />
                       </span>
                     )}
-                  </>
+                  </div>
                 );
-                return labelled ? (
+                return showIds ? (
                   <div
                     key={i}
                     data-testid="sheet-action"
-                    className="grid grid-cols-1 gap-x-2 py-0.5 sm:grid-cols-[6.5rem_1fr]"
+                    className={clsx(
+                      'grid gap-x-2 py-0.5',
+                      anyLabel ? 'grid-cols-[6.5rem_1fr]' : 'grid-cols-[2rem_1fr]',
+                    )}
                   >
                     <div className="flex flex-col items-start">{idTag}</div>
-                    <div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
-                      {inner}
-                    </div>
+                    {stack}
                   </div>
                 ) : (
-                  <div
-                    key={i}
-                    data-testid="sheet-action"
-                    className="flex flex-wrap items-baseline gap-x-1.5 py-0.5"
-                  >
-                    {step.actions.length > 1 && idTag}
-                    {inner}
+                  <div key={i} data-testid="sheet-action" className="py-0.5">
+                    {stack}
                   </div>
                 );
               })}
@@ -863,18 +885,14 @@ const StepRow = memo(function StepRow({
                       saved verdict: {prior.verdict}
                     </span>
                   )}
-                  <textarea
+                  <AutoTextarea
                     aria-label={`Notes for ${sv.item}`}
                     placeholder={`Notes for ${sv.item}`}
                     value={draft.verdicts[sv.item]?.notes ?? ''}
                     readOnly={saving}
                     onChange={(e) => setNotes(sv.item, e.target.value)}
-                    onFocus={() => setFocusNote(sv.item)}
-                    onBlur={() => setFocusNote((f) => (f === sv.item ? null : f))}
-                    rows={
-                      focusNote === sv.item || (draft.verdicts[sv.item]?.notes ?? '') !== '' ? 3 : 1
-                    }
-                    className={clsx(textarea, 'min-w-0 flex-1 resize-y')}
+                    rows={1}
+                    className={clsx(textarea, 'min-w-0 flex-1 resize-none')}
                   />
                 </div>
               </div>
@@ -882,14 +900,14 @@ const StepRow = memo(function StepRow({
           })}
         {commentOpen && (
           <div data-testid="comment-panel" className="mt-1 flex flex-col gap-1">
-            <textarea
+            <AutoTextarea
               aria-label={`Comments for step ${step.n}`}
               placeholder="Comments"
               value={draft.comments}
               readOnly={saving}
               onChange={(e) => onDraft({ ...draft, comments: e.target.value })}
               rows={2}
-              className={textarea}
+              className={clsx(textarea, 'resize-none')}
             />
             <div className="flex flex-wrap gap-1">
               {isVerdict ? null : status === null ? (

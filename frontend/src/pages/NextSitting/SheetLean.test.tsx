@@ -34,10 +34,14 @@ const show = (sheet: Sheet) =>
     <SheetView sheet={sheet} onOpen={() => undefined} onSaveStep={() => Promise.resolve(true)} />,
   );
 
+let origScroll: PropertyDescriptor | undefined;
+
 afterEach(() => {
   cleanup();
   window.localStorage.clear();
   vi.unstubAllGlobals();
+  if (origScroll) Object.defineProperty(Element.prototype, 'scrollHeight', origScroll);
+  origScroll = undefined;
 });
 
 describe('lean sheet fields', () => {
@@ -98,7 +102,7 @@ describe('lean sheet fields', () => {
     expect(screen.getByTestId('step-kind')).toHaveAttribute('title', 'run');
   });
 
-  it('puts passes-when on the Item ID tooltip and grows the notes box on focus', () => {
+  it('puts passes-when on the Item ID tooltip and keeps the notes box one line when empty', () => {
     show(
       base({
         steps: [
@@ -125,11 +129,60 @@ describe('lean sheet fields', () => {
     expect(screen.queryByText(/it works/)).toBeNull();
     const box = screen.getByLabelText('Notes for BUG-9') as HTMLTextAreaElement;
     expect(Number(box.rows)).toBe(1);
-    fireEvent.focus(box);
-    expect(Number(box.rows)).toBe(3);
-    fireEvent.blur(box);
-    fireEvent.change(box, { target: { value: 'n' } });
-    expect(Number(box.rows)).toBe(3);
+  });
+
+  it('opens the comment box by default on a step with record or Item notes, closed otherwise', () => {
+    show(
+      base({
+        steps: [
+          step({ n: 1, record: 'How it ended' }),
+          step({ n: 2 }),
+          step({
+            n: 3,
+            serves: [
+              {
+                item: 'BUG-9',
+                do: [0],
+                verdict: true,
+                title: 'Nine',
+                priority: 'high',
+                is_open: true,
+                stem: 'bug-nine',
+                kind: 'bug',
+                pass_text: 'ok',
+                task_id: 't9',
+              },
+            ],
+          }),
+        ],
+      }),
+    );
+    expect(screen.getByLabelText('Comments for step 1')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Comments for step 2')).toBeNull();
+    expect(screen.getByLabelText('Comments for step 3')).toBeInTheDocument();
+    expect(document.activeElement).toBe(document.body);
+    fireEvent.click(screen.getByRole('button', { name: 'Comment on step 1' }));
+    expect(screen.queryByLabelText('Comments for step 1')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Comment on step 2' }));
+    expect(screen.getByLabelText('Comments for step 2')).toBeInTheDocument();
+  });
+
+  it('auto-sizes a textarea to its content, capped at 40vh', () => {
+    let sh = 80;
+    origScroll = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollHeight');
+    Object.defineProperty(Element.prototype, 'scrollHeight', { configurable: true, get: () => sh });
+    vi.stubGlobal('innerHeight', 500);
+    show(base({ steps: [step({ record: 'r' })] }));
+    const box = screen.getByLabelText('Comments for step 1') as HTMLTextAreaElement;
+    expect(box.style.height).toBe('80px');
+    sh = 150;
+    fireEvent.change(box, { target: { value: 'a\nb\nc\nd' } });
+    expect(box.style.height).toBe('150px');
+    expect(box.style.overflowY).toBe('hidden');
+    sh = 900;
+    fireEvent.change(box, { target: { value: 'a\nb\nc\nd\ne' } });
+    expect(box.style.height).toBe('200px');
+    expect(box.style.overflowY).toBe('auto');
   });
 
   it('renders no stop-if label when the step has none', () => {
