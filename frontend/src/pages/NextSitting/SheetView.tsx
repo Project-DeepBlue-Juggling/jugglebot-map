@@ -423,32 +423,44 @@ function ItemLinks({
   onOpen,
   showPriority,
 }: {
-  serves: { item: string; task_id: string | null; priority?: string; title?: string }[];
+  serves: {
+    item: string;
+    task_id: string | null;
+    priority?: string;
+    title?: string;
+    kind?: string | null;
+    is_open?: boolean;
+  }[];
   onOpen: (taskId: string) => void;
   showPriority?: boolean;
 }) {
   return (
     <>
-      {serves.map((sv) =>
-        sv.task_id !== null ? (
+      {serves.map((sv) => {
+        const pill = (
+          <span className={clsx('inline-flex items-baseline', sv.is_open === false && 'opacity-50')}>
+            <IdPill shortId={sv.item} kind={sv.kind} />
+            {showPriority === true && sv.priority ? (
+              <span className={clsx('ml-0.5 font-sans text-[11px]', muted)}>{sv.priority}</span>
+            ) : null}
+          </span>
+        );
+        return sv.task_id !== null ? (
           <button
             key={sv.item}
             type="button"
-            title={sv.title}
+            title={sv.title || undefined}
             onClick={() => onOpen(sv.task_id as string)}
-            className="font-mono text-[11px] text-sky-700 hover:underline dark:text-sky-400"
+            className="inline-flex items-baseline hover:underline"
           >
-            {sv.item}
-            {showPriority === true && sv.priority ? (
-              <span className={clsx('ml-0.5 font-sans', muted)}>{sv.priority}</span>
-            ) : null}
+            {pill}
           </button>
         ) : (
-          <span key={sv.item} title={sv.title} className={clsx('font-mono text-[11px]', muted)}>
-            {sv.item}
+          <span key={sv.item} title={sv.title || undefined} className="inline-flex items-baseline">
+            {pill}
           </span>
-        ),
-      )}
+        );
+      })}
     </>
   );
 }
@@ -902,9 +914,9 @@ const StepRow = memo(function StepRow({
                   <span
                     data-testid="passes-when"
                     title={`passes when: ${sv.pass_text ?? '(the Item is gone)'}`}
-                    className="w-24 shrink-0 cursor-help pt-1 font-mono text-[11px] font-semibold underline decoration-dotted"
+                    className="w-28 shrink-0 cursor-help pt-1"
                   >
-                    {sv.item}
+                    <IdPill shortId={sv.item} kind={sv.kind} />
                   </span>
                   {prior?.verdict !== undefined && (
                     <span
