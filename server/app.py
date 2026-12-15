@@ -308,6 +308,17 @@ def create_app(repo: Union[str, MapConfig, None] = None, dist_dir: Optional[str]
         out["abort"] = out.get("abort") or None
         out["after"] = list(out.get("after") or [])
         out["omitted"] = list(out.get("omitted") or [])
+        from mapkit import sitting as sittinglib
+        for entry in out["after"] + out["omitted"]:
+            # the footer lists link and colour like a serves row: the by-short-ID lookup, never Index.resolve
+            hits = ix.by_short.get(entry.get("item"), [])
+            node = hits[0] if len(hits) == 1 else None
+            item = node.item if node is not None else None
+            entry["task_id"] = node.id if item is not None else None
+            entry["kind"] = item.kind if item is not None else None
+            entry["stem"] = "%s-%s" % (item.kind, item.slug) if item is not None else None
+            entry["title"] = item.title if item is not None else ""
+            entry["is_open"] = bool(item is not None and item.status in sittinglib.OPEN_STATUSES)
         for st in out.get("steps") or []:
             st["stop_if"] = st.get("stop_if") or None
             st["record"] = st.get("record") or None

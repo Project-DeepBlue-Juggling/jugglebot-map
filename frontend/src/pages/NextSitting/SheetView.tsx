@@ -24,6 +24,7 @@ import {
   type SheetVerdictResult,
   type SheetStepBody,
 } from '../../api/schemas';
+import { IdPill } from '../../ui/ShortId';
 import { copyText } from './copyText';
 import { rowRenderProbe } from './rowRenderProbe';
 import {
@@ -321,7 +322,39 @@ function WithAbort({ text }: { text: string }) {
 }
 
 /** Two quiet collapsed lines at the foot of the page: logs-only checks, and Items left off. */
-function SheetFooter({ after, omitted }: { after: SheetAfter[]; omitted: SheetOmitted[] }) {
+function FooterItem({
+  entry,
+  onOpen,
+}: {
+  entry: SheetAfter | SheetOmitted;
+  onOpen: (taskId: string) => void;
+}) {
+  const pill = <IdPill shortId={entry.item} kind={entry.kind} />;
+  return entry.task_id ? (
+    <button
+      type="button"
+      title={entry.title || undefined}
+      onClick={() => onOpen(entry.task_id as string)}
+      className="mr-1 inline-flex items-baseline hover:underline"
+    >
+      {pill}
+    </button>
+  ) : (
+    <span title={entry.title || undefined} className="mr-1">
+      {pill}
+    </span>
+  );
+}
+
+function SheetFooter({
+  after,
+  omitted,
+  onOpen,
+}: {
+  after: SheetAfter[];
+  omitted: SheetOmitted[];
+  onOpen: (taskId: string) => void;
+}) {
   const summary = 'cursor-pointer select-none text-slate-500 dark:text-slate-400';
   return (
     <div className="mt-3 flex flex-col gap-1 border-t border-slate-200 pt-2 text-[11px] dark:border-slate-700">
@@ -331,7 +364,7 @@ function SheetFooter({ after, omitted }: { after: SheetAfter[]; omitted: SheetOm
           <ul className="mt-1 list-none">
             {after.map((a) => (
               <li key={a.item}>
-                <span className="font-mono font-semibold">{a.item}</span> {a.how}
+                <FooterItem entry={a} onOpen={onOpen} /> {a.how}
               </li>
             ))}
           </ul>
@@ -343,7 +376,7 @@ function SheetFooter({ after, omitted }: { after: SheetAfter[]; omitted: SheetOm
           <ul className="mt-1 list-none">
             {omitted.map((o) => (
               <li key={o.item}>
-                <span className="font-mono font-semibold">{o.item}</span> {o.reason}
+                <FooterItem entry={o} onOpen={onOpen} /> {o.reason}
               </li>
             ))}
           </ul>
@@ -1354,7 +1387,7 @@ export function SheetView({ sheet, onOpen, onSaveStep, trailing }: SheetViewProp
             );
           })}
         </AbortCtx.Provider>
-        <SheetFooter after={sheet.after ?? []} omitted={sheet.omitted ?? []} />
+        <SheetFooter after={sheet.after ?? []} omitted={sheet.omitted ?? []} onOpen={stableOpen} />
         <div className="sticky bottom-0 mt-2 flex justify-center bg-gradient-to-t from-white to-transparent py-1 dark:from-slate-900">
           {current !== null ? (
             <button

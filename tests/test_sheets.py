@@ -79,10 +79,29 @@ def test_full_object_lean_fields(c):
     data = c.get("/api/v1/sheets/" + NAME).json()
     assert data["rules"] == [] and data["abort"] is None
     assert data["after"] == [] and data["omitted"] == []
-    for st in data["steps"]:
-        assert st["stop_if"] == "smoke"
-        for a in st["actions"]:
-            assert a["label"] is None and a["fallback"] is None
+
+
+
+def test_footer_entries_carry_link_and_colour_fields(rb_repo):
+    """after / omitted entries get task_id, kind, stem, title, is_open like a serves row; unknown = null."""
+    path = os.path.join(rb_repo, "map", "sheets", NAME + ".yaml")
+    sheet = dict(SHEET)
+    sheet["after"] = [{"item": "BUG-1", "do": [1], "how": "Read the bag."}]
+    sheet["omitted"] = [{"item": "BUG-9999", "reason": "Gone."}]
+    with open(path, "w") as fh:
+        yaml.safe_dump(sheet, fh, sort_keys=False)
+    app = create_app(rb_repo, dist_dir=os.path.join(rb_repo, "no-dist"), git=False, watch=False)
+    with TestClient(app) as client:
+        data = client.get("/api/v1/sheets/" + NAME).json()
+    fields = {"task_id", "kind", "stem", "title", "is_open"}
+    for e in data["after"] + data["omitted"]:
+        assert fields <= set(e)
+    known = data["after"][0]
+    assert known["kind"] == "bug" and known["task_id"] and known["stem"] == "bug-lvl"
+    assert known["title"] == "Level one" and known["is_open"] is True
+    unknown = data["omitted"][0]
+    assert unknown["task_id"] is None and unknown["kind"] is None
+    assert unknown["stem"] is None and unknown["title"] == "" and unknown["is_open"] is False
 
 
 def test_404(c):

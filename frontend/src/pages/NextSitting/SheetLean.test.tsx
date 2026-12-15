@@ -270,6 +270,60 @@ describe('lean sheet fields', () => {
     ).toBeInTheDocument();
   });
 
+  it('renders after and omitted Items as coloured, linked ID pills; unknown Items stay plain', () => {
+    const onOpen = vi.fn();
+    render(
+      <SheetView
+        sheet={base({
+          after: [
+            {
+              item: 'BUG-221',
+              do: [1],
+              how: 'Count.',
+              task_id: 't-221',
+              kind: 'bug',
+              stem: 'bug-x',
+              title: 'Lost replies',
+              is_open: true,
+            },
+          ],
+          omitted: [
+            {
+              item: 'FEAT-9',
+              reason: 'Later.',
+              task_id: 't-9',
+              kind: 'feature',
+              stem: 'feature-y',
+              title: 'Nine',
+              is_open: true,
+            },
+            {
+              item: 'BUG-1',
+              reason: 'Gone.',
+              task_id: null,
+              kind: null,
+              stem: null,
+              title: '',
+              is_open: false,
+            },
+          ],
+        })}
+        onOpen={onOpen}
+        onSaveStep={() => Promise.resolve(true)}
+      />,
+    );
+    const after = screen.getByTestId('after-lines');
+    const omitted = screen.getByTestId('omitted-lines');
+    expect(within(after).getByTestId('kind-pill')).toHaveTextContent('Bug');
+    expect(within(omitted).getAllByTestId('kind-pill')).toHaveLength(1);
+    fireEvent.click(within(after).getByRole('button', { name: /BUG-221/ }));
+    expect(onOpen).toHaveBeenCalledWith('t-221');
+    fireEvent.click(within(omitted).getByRole('button', { name: /FEAT-9/ }));
+    expect(onOpen).toHaveBeenCalledWith('t-9');
+    expect(within(omitted).getAllByRole('button')).toHaveLength(1);
+    expect(within(omitted).getByText('BUG-1')).toBeInTheDocument();
+  });
+
   it('renders an old-format sheet as before (stop if on every step, no new blocks)', () => {
     show(
       base({

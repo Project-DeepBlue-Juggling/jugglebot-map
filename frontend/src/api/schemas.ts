@@ -572,6 +572,12 @@ export const SheetAfter = z.object({
   item: z.string(),
   do: z.array(z.number()).nullish(),
   how: z.string(),
+  /** Server-enriched like a serves row; null / "" / false when the Item is unknown. */
+  task_id: z.string().nullable().optional(),
+  kind: z.string().nullable().optional(),
+  stem: z.string().nullable().optional(),
+  title: z.string().optional(),
+  is_open: z.boolean().optional(),
 });
 export type SheetAfter = z.infer<typeof SheetAfter>;
 
@@ -579,6 +585,12 @@ export const SheetOmitted = z.object({
   item: z.string(),
   do: z.array(z.number()).nullish(),
   reason: z.string(),
+  /** Server-enriched like a serves row; null / "" / false when the Item is unknown. */
+  task_id: z.string().nullable().optional(),
+  kind: z.string().nullable().optional(),
+  stem: z.string().nullable().optional(),
+  title: z.string().optional(),
+  is_open: z.boolean().optional(),
 });
 export type SheetOmitted = z.infer<typeof SheetOmitted>;
 
